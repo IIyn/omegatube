@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en" data-lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Official plugins — OmegaTube</title>
+<meta name="description" content="Interface plugins for OmegaTube validated by the maintainer: new looks for the app, installed from the TV's settings.">
+<meta name="theme-color" content="#0c0a09">
+<link rel="canonical" href="https://iiyn.github.io/omegatube/plugins/">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..900&family=VT323&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #0c0a09;
+    --ink-2: #14110f;
+    --rule: rgba(255, 240, 225, .12);
+    --paper: #f4ece2;
+    --dim: #a89c90;
+    --red: #e52d27;
+    --osd: #5dff8a;
+    --gutter: clamp(16px, 4vw, 48px);
+    --max: 1320px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--ink);
+    color: var(--paper);
+    font-family: "Archivo", system-ui, sans-serif;
+    font-size: 17px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+  a { color: inherit; }
+  ::selection { background: var(--red); color: #fff; }
+  .wrap { max-width: var(--max); margin: 0 auto; padding: 0 var(--gutter); }
+  [hidden] { display: none !important; }
+  html[data-lang="en"] [data-l="fr"], html[data-lang="fr"] [data-l="en"] { display: none !important; }
+
+  .bar { position: sticky; top: 0; z-index: 50; background: rgba(12, 10, 9, .82); backdrop-filter: blur(14px); border-bottom: 1px solid var(--rule); }
+  .bar .wrap { display: flex; align-items: center; height: 64px; gap: 28px; }
+  .logo { display: flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 800; font-stretch: 112%; font-size: 19px; letter-spacing: -.01em; }
+  .logo img { width: 30px; height: 30px; }
+  .bar nav { display: flex; gap: 26px; margin-left: auto; }
+  .bar nav a { text-decoration: none; color: var(--dim); font-size: 15px; transition: color .2s; }
+  .bar nav a:hover { color: var(--paper); }
+  .lang { display: flex; font-family: "VT323", monospace; font-size: 20px; line-height: 1; }
+  .lang button { background: none; border: 0; color: var(--dim); cursor: pointer; padding: 4px 6px; font: inherit; }
+  .lang button[aria-pressed="true"] { color: var(--osd); text-shadow: 0 0 8px rgba(93, 255, 138, .6); }
+
+  section { padding: clamp(60px, 9vw, 120px) 0; }
+  .label { display: flex; align-items: center; gap: 14px; font-family: "VT323", monospace; font-size: 22px; color: var(--dim); margin-bottom: 26px; }
+  .label::before { content: ""; width: 34px; height: 2px; background: var(--red); }
+  h1 {
+    margin: 0; font-weight: 900; font-stretch: 125%; text-transform: uppercase; line-height: .95; letter-spacing: -.03em;
+    font-size: clamp(36px, 5.2vw, 76px);
+  }
+  h1 em { font-style: normal; color: var(--red); }
+  .intro { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: clamp(32px, 6vw, 90px); margin-top: 40px; }
+  .intro p { margin: 0 0 16px; color: var(--dim); }
+  .intro b { color: var(--paper); font-weight: 600; }
+  .side { border-top: 1px solid var(--rule); }
+  .side > div { padding: 22px 0; border-bottom: 1px solid var(--rule); }
+  .side h3 { margin: 0 0 8px; font-family: "VT323", monospace; font-weight: 400; font-size: 22px; color: var(--red); }
+  .side p { margin: 0; color: var(--dim); font-size: 16px; }
+
+  .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 28px; margin-top: 60px; }
+  .plugin { border: 1px solid var(--rule); background: var(--ink-2); display: flex; flex-direction: column; }
+  .plugin .shot { aspect-ratio: 16 / 9; background: #000 center / cover no-repeat; border-bottom: 1px solid var(--rule); }
+  .plugin .body { padding: 20px 22px 24px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+  .plugin h2 { margin: 0; font-weight: 800; font-stretch: 112%; font-size: 22px; text-transform: uppercase; }
+  .plugin .meta { font-family: "VT323", monospace; font-size: 19px; color: var(--osd); }
+  .plugin p { margin: 0; color: var(--dim); font-size: 16px; flex: 1; }
+  .plugin a { font-size: 15px; color: var(--paper); text-decoration: none; border-bottom: 1px solid var(--red); align-self: start; }
+  .empty { margin-top: 60px; padding: 40px; border: 1px dashed var(--rule); color: var(--dim); text-align: center; font-family: "VT323", monospace; font-size: 24px; }
+
+  .bars { display: grid; grid-template-columns: repeat(7, 1fr); height: 14px; }
+  .bars i:nth-child(1) { background: #c0c0c0; } .bars i:nth-child(2) { background: #c0c000; } .bars i:nth-child(3) { background: #00c0c0; }
+  .bars i:nth-child(4) { background: #00c000; } .bars i:nth-child(5) { background: #c000c0; } .bars i:nth-child(6) { background: #c00000; } .bars i:nth-child(7) { background: #0000c0; }
+  footer { padding: 60px 0; }
+  .foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 24px; color: var(--dim); font-size: 14px; }
+  .foot p { margin: 0; max-width: 560px; }
+  .foot nav { display: flex; flex-wrap: wrap; gap: 22px; }
+  .foot a { text-decoration: none; color: var(--paper); }
+  .foot a:hover { color: var(--red); }
+
+  @media (max-width: 960px) {
+    .bar nav { display: none; }
+    .lang { margin-left: auto; }
+    .intro { grid-template-columns: minmax(0, 1fr); }
+  }
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <div class="wrap">
+    <a class="logo" href="../"><img src="../logo.png" alt="">OmegaTube</a>
+    <nav>
+      <a href="../#programme"><span data-l="en">Features</span><span data-l="fr">Fonctionnalités</span></a>
+      <a href="../#install"><span data-l="en">Install</span><span data-l="fr">Installer</span></a>
+      <a href="https://github.com/IIyn/omegatube">GitHub ↗</a>
+    </nav>
+    <div class="lang" role="group" aria-label="Language">
+      <button type="button" data-set-lang="en">EN</button>
+      <button type="button" data-set-lang="fr">FR</button>
+    </div>
+  </div>
+</header>
+
+<main>
+<section>
+  <div class="wrap">
+    <div class="label"><span data-l="en">PLUGINS</span><span data-l="fr">PLUGINS</span></div>
+    <h1><span data-l="en">Official<br><em>plugins.</em></span><span data-l="fr">Plugins<br><em>officiels.</em></span></h1>
+
+    <div class="intro">
+      <div>
+        <p data-l="en">Interface plugins give OmegaTube a different look: colours, cards, menu, home layout. The ones listed here were <b>validated by the OmegaTube maintainer</b>: tried on a TV, they work and look right.</p>
+        <p data-l="fr">Les plugins d'interface donnent un autre look à OmegaTube : couleurs, cartes, menu, disposition de l'accueil. Ceux listés ici ont été <b>validés par le mainteneur d'OmegaTube</b> : essayés sur une TV, ils fonctionnent et s'affichent correctement.</p>
+        <p data-l="en">On the TV, open <b>Settings › Interface</b>: official plugins are listed there and install in one click. A validation covers one exact file; a new version is official once it has been validated again.</p>
+        <p data-l="fr">Sur la TV, ouvrez <b>Réglages › Interface</b> : les plugins officiels y sont listés et s'installent en un clic. Une validation porte sur un fichier précis ; une nouvelle version devient officielle une fois validée à son tour.</p>
+      </div>
+      <div class="side">
+        <div>
+          <h3><span data-l="en">What a plugin can do</span><span data-l="fr">Ce qu'un plugin peut faire</span></h3>
+          <p data-l="en">Change how the app looks, nothing else. A plugin is data (JSON and images) read by the app. It cannot reach your accounts, your history or the network.</p>
+          <p data-l="fr">Changer l'apparence de l'app, rien d'autre. Un plugin, ce sont des données (JSON et images) lues par l'app. Il n'a accès ni à vos comptes, ni à votre historique, ni au réseau.</p>
+        </div>
+        <div>
+          <h3><span data-l="en">Other plugins</span><span data-l="fr">Autres plugins</span></h3>
+          <p data-l="en">Any plugin can be added by its address in Settings › Interface. The app warns you first when it is not in this list.</p>
+          <p data-l="fr">N'importe quel plugin peut être ajouté par son adresse dans Réglages › Interface. L'app vous prévient d'abord s'il n'est pas dans cette liste.</p>
+        </div>
+        <div>
+          <h3><span data-l="en">Make your own</span><span data-l="fr">Créer le vôtre</span></h3>
+          <p data-l="en">Read the <a href="https://github.com/IIyn/omegatube/blob/main/docs/plugins.md">plugin format</a>, publish a release in your repository, then <a href="https://github.com/IIyn/omegatube/issues/new?title=Plugin%20validation%20request">ask for a validation</a> with its link.</p>
+          <p data-l="fr">Lisez le <a href="https://github.com/IIyn/omegatube/blob/main/docs/plugins.md">format des plugins</a>, publiez une release dans votre dépôt, puis <a href="https://github.com/IIyn/omegatube/issues/new?title=Plugin%20validation%20request">demandez une validation</a> avec son lien.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="list" id="list"></div>
+    <p class="empty" id="empty" hidden><span data-l="en">No plugin validated yet.</span><span data-l="fr">Aucun plugin validé pour l'instant.</span></p>
+  </div>
+</section>
+</main>
+
+<div class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<footer>
+  <div class="wrap">
+    <div class="foot">
+      <p>
+        <span data-l="en">OmegaTube is an independent project, not affiliated with Google, YouTube or Samsung. YouTube is a trademark of Google LLC. Plugins are made by their authors.</span>
+        <span data-l="fr">OmegaTube est un projet indépendant, non affilié à Google, YouTube ou Samsung. YouTube est une marque de Google LLC. Les plugins sont l'œuvre de leurs auteurs.</span>
+      </p>
+      <nav>
+        <a href="https://github.com/IIyn/omegatube">GitHub</a>
+        <a href="https://github.com/IIyn/omegatube/issues">Issues</a>
+        <a href="https://github.com/IIyn/omegatube/blob/main/LICENSE">GPL-3.0</a>
+      </nav>
+    </div>
+  </div>
+</footer>
+
+<script>
+  const root = document.documentElement;
+
+  // ── Language: saved choice (shared with the home page), else browser language
+  function setLang(lang) {
+    root.dataset.lang = lang;
+    root.lang = lang;
+    document.querySelectorAll("[data-set-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.setLang === lang)));
+    try { localStorage.setItem("lang", lang); } catch (e) {}
+  }
+  let saved = null;
+  try { saved = localStorage.getItem("lang"); } catch (e) {}
+  setLang(saved || ((navigator.language || "").toLowerCase().startsWith("fr") ? "fr" : "en"));
+  document.querySelectorAll("[data-set-lang]").forEach(b => b.addEventListener("click", () => setLang(b.dataset.setLang)));
+
+  // ── The list: index.json, the same file the app reads. Texts go in as text, never as HTML.
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function described(p, lang) {
+    const d = p.description;
+    if (d && typeof d === "object") return d[lang] || d.en || "";
+    return d || "";
+  }
+  fetch("index.json", { cache: "no-cache" })
+    .then(r => r.json())
+    .then(index => {
+      const list = document.getElementById("list");
+      const plugins = (index && index.format === 1 && Array.isArray(index.plugins)) ? index.plugins : [];
+      document.getElementById("empty").hidden = plugins.length > 0;
+      for (const p of plugins) {
+        const card = el("article", "plugin");
+        const shot = el("div", "shot");
+        if (typeof p.preview === "string" && /^img\/[\w.-]+$/.test(p.preview)) shot.style.backgroundImage = `url("${p.preview}")`;
+        card.append(shot);
+        const body = el("div", "body");
+        body.append(el("h2", null, p.name || p.id));
+        body.append(el("div", "meta", [p.author, p.version && "v" + p.version].filter(Boolean).join("  ·  ")));
+        for (const lang of ["en", "fr"]) {
+          const d = el("p", null, described(p, lang));
+          d.dataset.l = lang;
+          body.append(d);
+        }
+        if (typeof p.homepage === "string" && p.homepage.startsWith("https://")) {
+          const a = el("a", null, p.homepage.replace("https://", ""));
+          a.href = p.homepage;
+          a.rel = "noopener";
+          body.append(a);
+        }
+        card.append(body);
+        list.append(card);
+      }
+    })
+    .catch(() => { document.getElementById("empty").hidden = false; });
+</script>
+</body>
+</html>
