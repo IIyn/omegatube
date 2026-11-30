@@ -674,8 +674,85 @@ bool Client::search(const std::string& query, const std::string& continuation, F
     return true;
 }
 
+namespace {
+
+// TV "next" with a playlist: the list is the "Up next" shelf whose tiles play within it, from the current video on
+// (a window of ~20); its title is in singleColumnWatchNextResults.playlist. False when the answer has no such shelf.
+bool tv_playlist_window(const json& r, const std::string& video_id, const std::string& playlist_id, Feed& out,
+                        std::string& title) {
+    std::vector<const json*> shelves;
+    std::function<void(const json&)> walk = [&](const json& j) {
+        if (j.is_object()) {
+            for (auto it = j.begin(); it != j.end(); ++it) {
+                if (it.key() == "shelfRenderer" && it.value().is_object()) shelves.push_back(&it.value());
+                else walk(it.value());
+            }
+        } else if (j.is_array()) {
+            for (const json& e : j) walk(e);
+        }
+    };
+    walk(r);
+    for (const json* shelf : shelves) {
+        // The tiles' commands nest several endpoints: the list's shelf is the one naming it.
+        if (shelf->dump().find("\"playlistId\":\"" + playlist_id + "\"") == std::string::npos) continue;
+        Feed all;
+        collect(*shelf, all);
+        size_t after = 0;
+        for (size_t i = 0; i < all.items.size(); i++)
+            if (all.items[i].video_id == video_id) after = i + 1;
+        out = Feed{};
+        for (size_t i = after; i < all.items.size(); i++) {
+            all.items[i].playlist_id = playlist_id;
+            all.items[i].kind = "video";
+            out.items.push_back(std::move(all.items[i]));
+        }
+        if (const json* p = find_key(r, "playlist"); p && p->is_object()) {
+            const json& inner = p->contains("playlist") ? (*p)["playlist"] : *p;
+            const json& t = inner.value("title", json());
+            title = t.is_string() ? t.get<std::string>() : text_of(t);
+        }
+        return true;
+    }
+    return false;
+}
+
+}  // namespace
+
 bool Client::playlist(const std::string& video_id, const std::string& playlist_id, Feed& out, std::string& title,
-                      std::string& error) {
+                      std::string& error, const std::string& access_token) {
+    if (!access_token.empty() && playlist_kind(playlist_id) == "playlist") {
+        net::Response tv = post_as_account("next", {{"videoId", video_id}, {"playlistId", playlist_id}}, access_token);
+        json r = tv.ok() ? json::parse(tv.body, nullptr, false) : json();
+        if (r.is_object() && tv_playlist_window(r, video_id, playlist_id, out, title)) {
+            OLOG("yt: playlist %s '%s' from %s -> %zu next items (account)", playlist_id.c_str(), title.c_str(),
+                 video_id.c_str(), out.items.size());
+            return true;
+        }
+        // Watch later (and lists the watch page leaves out): its pages as the account, from the current video on.
+        Feed page;
+        std::string page_title, page_error, continuation;
+        std::vector<FeedItem> next;
+        bool found = false;
+        for (int n = 0; n < 20 && next.size() < 25; n++) {
+            if (!playlist_page(playlist_id, continuation, page, page_title, page_error, access_token)) break;
+            if (n == 0) title = page_title;
+            for (FeedItem& item : page.items) {
+                if (found && next.size() < 25) next.push_back(std::move(item));
+                else if (item.video_id == video_id) found = true;
+            }
+            continuation = page.continuation;
+            if (continuation.empty()) break;
+        }
+        if (found) {
+            out = Feed{};
+            out.items = std::move(next);
+            OLOG("yt: playlist %s '%s' from %s -> %zu next items (account pages)", playlist_id.c_str(), title.c_str(),
+                 video_id.c_str(), out.items.size());
+            return true;
+        }
+        OLOG("yt: playlist %s as the account: %s, trying without it", playlist_id.c_str(),
+             tv.ok() ? "no playlist shelf" : http_error("next", tv).c_str());
+    }
     if (!ensure_visitor(error)) return false;
     ClientDef def = client_def("search", visitor_data_, web_client_version_);
     json body = {{"context", {{"client", def.client}}}, {"videoId", video_id}, {"playlistId", playlist_id}};
@@ -726,8 +803,45 @@ bool Client::playlist(const std::string& video_id, const std::string& playlist_i
     return true;
 }
 
+namespace {
+
+// Continuations of a playlist read through the TV client carry this prefix: its tokens only work with that client.
+constexpr const char* kTvPage = "tv:";
+
+}  // namespace
+
 bool Client::playlist_page(const std::string& playlist_id, const std::string& continuation, Feed& out,
-                           std::string& title, std::string& error) {
+                           std::string& title, std::string& error, const std::string& access_token) {
+    bool tv_next = continuation.compare(0, 3, kTvPage) == 0;
+    if (!access_token.empty() && (continuation.empty() || tv_next)) {
+        // As the account (TV client): private lists open too, and the videos carry the account's progress.
+        json body = json::object();
+        if (continuation.empty()) body["browseId"] = "VL" + playlist_id;
+        else body["continuation"] = continuation.substr(3);
+        net::Response res = post_as_account("browse", body, access_token);
+        json r = res.ok() ? json::parse(res.body, nullptr, false) : json();
+        if (res.ok() && r.is_object()) {
+            last_response_ = res.body;
+            out = Feed{};
+            collect(r, out);
+            for (FeedItem& item : out.items) {
+                item.playlist_id = playlist_id;
+                item.kind = "video";
+            }
+            if (!out.continuation.empty()) out.continuation = kTvPage + out.continuation;
+            if (const json* meta = find_key(r, "entityMetadataRenderer")) title = text_of(meta->value("title", json::object()));
+            OLOG("yt: playlist page %s%s '%s' -> %zu items (account)", playlist_id.c_str(),
+                 continuation.empty() ? "" : " (next page)", title.c_str(), out.items.size());
+            return true;
+        }
+        error = res.ok() ? "playlist: invalid json" : http_error("playlist", res);
+        if (tv_next) return false;
+        OLOG("yt: %s, trying without the account", error.c_str());
+    }
+    if (tv_next) {
+        error = "playlist: signed out";
+        return false;
+    }
     if (!ensure_visitor(error)) return false;
     ClientDef def = client_def("search", visitor_data_, web_client_version_);
     json body = {{"context", {{"client", def.client}}}};
@@ -755,6 +869,115 @@ bool Client::playlist_page(const std::string& playlist_id, const std::string& co
     if (const json* meta = find_key(r, "playlistMetadataRenderer")) title = meta->value("title", "");
     OLOG("yt: playlist page %s%s '%s' -> %zu items", playlist_id.c_str(), continuation.empty() ? "" : " (next page)",
          title.c_str(), out.items.size());
+    return true;
+}
+
+namespace {
+
+// "Private • @handle" -> "@handle" (empty when there is no handle: mixes).
+std::string owner_handle(const std::string& subtitle) {
+    size_t at = subtitle.rfind('@');
+    return at == std::string::npos ? "" : subtitle.substr(at);
+}
+
+// One tile of the TV library's playlists grid; false when it is not a playlist.
+bool parse_library_tile(const json& t, LibraryPlaylist& p, std::string& handle) {
+    if (t.value("contentType", "") != "TILE_CONTENT_TYPE_PLAYLIST") return false;
+    p.id = t.value("contentId", "");
+    if (p.id.empty()) {
+        // Older layouts: the list only in the browse endpoint ("VL" + id).
+        const json* browse = find_key(t.value("onSelectCommand", json::object()), "browseId");
+        if (browse && browse->is_string() && browse->get<std::string>().compare(0, 2, "VL") == 0)
+            p.id = browse->get<std::string>().substr(2);
+    }
+    if (p.id.empty()) return false;
+    const json& meta = t.value("metadata", json::object()).value("tileMetadataRenderer", json::object());
+    const json& header = t.value("header", json::object()).value("tileHeaderRenderer", json::object());
+    p.title = text_of(meta.value("title", json::object()));
+    for (const json& line : meta.value("lines", json::array())) {
+        for (const json& li : line.value("lineRenderer", json::object()).value("items", json::array())) {
+            std::string text = text_of(li.value("lineItemRenderer", json::object()).value("text", json::object()));
+            if (!text.empty() && text != "\xE2\x80\xA2") {
+                p.subtitle = text;
+                break;
+            }
+        }
+        if (!p.subtitle.empty()) break;
+    }
+    p.thumbnail = last_thumbnail(header.value("thumbnail", json::object()));
+    for (const json& o : header.value("thumbnailOverlays", json::array())) {
+        const json& ts = o.value("thumbnailOverlayTimeStatusRenderer", json::object());
+        if (!ts.empty()) p.count = text_of(ts.value("text", json::object()));
+    }
+    // The long-press menu: "Play" (its first video) and the owner ("Private • @handle").
+    const json& menu = t.value("onLongPressCommand", json::object()).value("showMenuCommand", json::object());
+    if (const json* watch = find_key(menu, "watchEndpoint"); watch && watch->is_object())
+        p.video_id = watch->value("videoId", "");
+    handle = owner_handle(text_of(menu.value("subtitle", json::object())));
+    return true;
+}
+
+}  // namespace
+
+bool Client::library_playlists(const std::string& access_token, std::vector<LibraryPlaylist>& out, std::string& error) {
+    out.clear();
+    std::vector<std::string> handles;
+    std::string continuation;
+    for (int page = 0; page < 10; page++) {  // 10 pages of ~27 lists: beyond that, a library nobody browses on a TV
+        json body = json::object();
+        if (continuation.empty()) body["browseId"] = "FEplaylist_aggregation";
+        else body["continuation"] = continuation;
+        net::Response res = post_as_account("browse", body, access_token);
+        if (!res.ok()) {
+            if (page > 0) break;  // keep the pages already read
+            error = http_error("library", res);
+            return false;
+        }
+        json r = json::parse(res.body, nullptr, false);
+        if (r.is_discarded()) {
+            if (page > 0) break;
+            error = "library: invalid json";
+            return false;
+        }
+        // (No last_response_ here: the app loads the library alongside Watch later's page on the shared client.)
+        std::function<void(const json&)> walk = [&](const json& j) {
+            if (j.is_object()) {
+                for (auto it = j.begin(); it != j.end(); ++it) {
+                    if (it.key() == "tileRenderer" && it.value().is_object()) {
+                        LibraryPlaylist p;
+                        std::string handle;
+                        bool seen = false;
+                        for (const LibraryPlaylist& e : out) seen = seen || e.id == it.value().value("contentId", "");
+                        if (!seen && parse_library_tile(it.value(), p, handle)) {
+                            out.push_back(std::move(p));
+                            handles.push_back(handle);
+                        }
+                    } else {
+                        walk(it.value());
+                    }
+                }
+            } else if (j.is_array()) {
+                for (const json& e : j) walk(e);
+            }
+        };
+        walk(r);
+        const json* next = find_key(r, "nextContinuationData");
+        std::string token = next && next->is_object() ? next->value("continuation", "") : "";
+        if (token.empty() || token == continuation) break;
+        continuation = token;
+    }
+    // The account's handle is the owner of its Watch later / Liked videos: the lists it also owns are its own.
+    std::string mine;
+    for (size_t i = 0; i < out.size(); i++)
+        if ((out[i].id == "WL" || out[i].id == "LL") && !handles[i].empty()) mine = handles[i];
+    for (size_t i = 0; i < out.size(); i++)
+        out[i].owned = out[i].id == "WL" || out[i].id == "LL" || (!mine.empty() && handles[i] == mine);
+    // Watch later first, then Liked videos, then YouTube's order (recently updated first).
+    std::stable_sort(out.begin(), out.end(), [](const LibraryPlaylist& a, const LibraryPlaylist& b) {
+        auto rank = [](const std::string& id) { return id == "WL" ? 0 : id == "LL" ? 1 : 2; };
+        return rank(a.id) < rank(b.id);
+    });
+    OLOG("yt: library -> %zu playlists (owner %s)", out.size(), mine.c_str());
     return true;
 }
 
@@ -1413,6 +1636,104 @@ bool rate_video(const std::string& video_id, const std::string& rating, const st
         return false;
     }
     OLOG("yt: %s %s ok", endpoint.c_str(), video_id.c_str());
+    return true;
+}
+
+bool playlist_options(const std::string& video_id, const std::string& access_token, std::vector<PlaylistOption>& out,
+                      std::string& error) {
+    out.clear();
+    net::Response res = post_as_account("playlist/get_add_to_playlist", {{"videoIds", json::array({video_id})}},
+                                        access_token);
+    if (!res.ok()) {
+        error = http_error("get_add_to_playlist", res);
+        return false;
+    }
+    json r = json::parse(res.body, nullptr, false);
+    if (r.is_discarded()) {
+        error = "get_add_to_playlist: invalid json";
+        return false;
+    }
+    std::function<void(const json&)> walk = [&](const json& j) {
+        if (j.is_object()) {
+            for (auto it = j.begin(); it != j.end(); ++it) {
+                if (it.key() == "playlistAddToOptionRenderer" && it.value().is_object()) {
+                    const json& o = it.value();
+                    PlaylistOption p;
+                    p.id = o.value("playlistId", "");
+                    p.title = text_of(o.value("title", json::object()));
+                    p.privacy = o.value("privacy", "");
+                    p.contains = o.value("containsSelectedVideos", "") == "ALL";
+                    if (!p.id.empty()) out.push_back(std::move(p));
+                } else {
+                    walk(it.value());
+                }
+            }
+        } else if (j.is_array()) {
+            for (const json& e : j) walk(e);
+        }
+    };
+    walk(r);
+    OLOG("yt: save options for %s -> %zu playlists", video_id.c_str(), out.size());
+    return true;
+}
+
+namespace {
+
+// Playlist edits answer 200 with a status: only STATUS_SUCCEEDED counts.
+bool succeeded(const char* what, const net::Response& res, std::string& error) {
+    if (!res.ok()) {
+        error = http_error(what, res);
+        OLOG("yt: %s %s", error.c_str(), res.body.substr(0, 300).c_str());
+        return false;
+    }
+    json r = json::parse(res.body, nullptr, false);
+    std::string status = r.is_object() ? r.value("status", "") : "";
+    if (!status.empty() && status != "STATUS_SUCCEEDED") {
+        error = std::string(what) + ": refused (" + status + ")";
+        OLOG("yt: %s %s", error.c_str(), res.body.substr(0, 300).c_str());
+        return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+bool edit_playlist(const std::string& playlist_id, const std::string& video_id, bool add,
+                   const std::string& access_token, std::string& error) {
+    json action = add ? json{{"action", "ACTION_ADD_VIDEO"}, {"addedVideoId", video_id}}
+                      : json{{"action", "ACTION_REMOVE_VIDEO_BY_VIDEO_ID"}, {"removedVideoId", video_id}};
+    net::Response res = post_as_account("browse/edit_playlist",
+                                        {{"playlistId", playlist_id}, {"actions", json::array({action})}}, access_token);
+    if (!succeeded("edit_playlist", res, error)) return false;
+    OLOG("yt: %s %s %s ok", add ? "added" : "removed", video_id.c_str(), playlist_id.c_str());
+    return true;
+}
+
+bool create_playlist(const std::string& title, const std::string& privacy, const std::string& video_id,
+                     const std::string& access_token, std::string& playlist_id, std::string& error) {
+    json body = {{"title", title}, {"privacyStatus", privacy.empty() ? "PRIVATE" : privacy}};
+    if (!video_id.empty()) body["videoIds"] = json::array({video_id});
+    net::Response res = post_as_account("playlist/create", body, access_token);
+    if (!succeeded("create_playlist", res, error)) return false;
+    json r = json::parse(res.body, nullptr, false);
+    playlist_id = r.is_object() ? r.value("playlistId", "") : "";
+    if (playlist_id.empty()) {
+        error = "create_playlist: no playlist id";
+        OLOG("yt: %s %s", error.c_str(), res.body.substr(0, 300).c_str());
+        return false;
+    }
+    OLOG("yt: created playlist %s (%s)", playlist_id.c_str(), privacy.c_str());
+    return true;
+}
+
+bool account_post(const std::string& endpoint, const json& body, const std::string& access_token, std::string& response,
+                  std::string& error) {
+    net::Response res = post_as_account(endpoint, body, access_token);
+    response = res.body;
+    if (!res.ok()) {
+        error = http_error(endpoint.c_str(), res);
+        return false;
+    }
     return true;
 }
 

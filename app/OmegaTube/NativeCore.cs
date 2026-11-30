@@ -311,7 +311,10 @@ namespace OmegaTube
         private static Ip_bbb _previewSheet;
         private static Ip_bbb _ytPostReply, _ytCommentAction;
         private static Ip_bi _ytSubscribe;
-        private static Ip_bbi _download;
+        private static Ip_bbi _download, _ytPlaylistEdit;
+        private static Ip_v _ytLibraryPlaylists;
+        private static Ip_b _ytPlaylistOptions;
+        private static Ip_bbb _ytPlaylistCreate;
         private static V_b _init;
         private static V_bb _setLocale;
 
@@ -356,6 +359,10 @@ namespace OmegaTube
             _ytRate = Fn<Ip_bb>("omega_yt_rate");
             _ytSubscribe = Fn<Ip_bi>("omega_yt_subscribe");
             _download = Fn<Ip_bbi>("omega_download");
+            _ytLibraryPlaylists = Fn<Ip_v>("omega_yt_library_playlists");
+            _ytPlaylistOptions = Fn<Ip_b>("omega_yt_playlist_options");
+            _ytPlaylistEdit = Fn<Ip_bbi>("omega_yt_playlist_edit");
+            _ytPlaylistCreate = Fn<Ip_bbb>("omega_yt_playlist_create");
             _ytChannel = Fn<Ip_bb>("omega_yt_channel");
             _ytComments = Fn<Ip_bb>("omega_yt_comments");
             _previewSheet = Fn<Ip_bbb>("omega_preview_sheet");
@@ -404,6 +411,10 @@ namespace OmegaTube
         public static IntPtr QrEncode(string text) => _qrEncode(Utf8z(text));
         public static IntPtr YtPlaylist(string videoId, string playlistId) => _ytPlaylist(Utf8z(videoId), Utf8z(playlistId));
         public static IntPtr YtPlaylistPage(string playlistId, string continuation) => _ytPlaylistPage(Utf8z(playlistId), Utf8z(continuation));
+        public static IntPtr YtLibraryPlaylists() => _ytLibraryPlaylists();
+        public static IntPtr YtPlaylistOptions(string videoId) => _ytPlaylistOptions(Utf8z(videoId));
+        public static IntPtr YtPlaylistEdit(string playlistId, string videoId, bool add) => _ytPlaylistEdit(Utf8z(playlistId), Utf8z(videoId), add ? 1 : 0);
+        public static IntPtr YtPlaylistCreate(string title, string privacy, string videoId) => _ytPlaylistCreate(Utf8z(title), Utf8z(privacy), Utf8z(videoId));
         public static IntPtr YtRelated(string videoId) => _ytRelated(Utf8z(videoId));
         public static IntPtr YtCaptions(string url, string translateTo) => _ytCaptions(Utf8z(url), Utf8z(translateTo));
         public static IntPtr YtDetails(string videoId) => _ytDetails(Utf8z(videoId));

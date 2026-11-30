@@ -4,13 +4,14 @@ using OmegaTube.Config;
 using OmegaTube.Data;
 using OmegaTube.Ui;
 using Tizen.NUI;
+using Tizen.NUI.BaseComponents;
 
 namespace OmegaTube
 {
     public class App : NUIApplication
     {
         private readonly List<Screen> stack = new List<Screen>();
-        private ConfirmDialog dialog;   // open modal question: gets every key
+        private IModal dialog;   // open modal (question, "Save to..."): gets every key
         private Splash splash;          // launch screen: keys wait until it is gone
 
         public AppConfig Config { get; private set; }
@@ -195,7 +196,7 @@ namespace OmegaTube
                 }
                 if (dialog != null)
                 {
-                    Window.Instance.Remove(dialog);
+                    Window.Instance.Remove((View)dialog);
                     dialog = null;
                 }
                 PushReport(BugReport.Describe(e) + "\n(in " + where + ")", false, true);
@@ -287,9 +288,33 @@ namespace OmegaTube
                 onNo?.Invoke();
                 return;
             }
-            dialog = new ConfirmDialog(question, onYes, detail, yesLabel, noLabel, onNo);
-            dialog.Closed += () => dialog = null;
-            Window.Instance.Add(dialog);
+            ShowModal(new ConfirmDialog(question, onYes, detail, yesLabel, noLabel, onNo));
+        }
+
+        // Opens a modal over the current screen; false (and the modal is disposed) when one is already open.
+        public bool ShowModal<T>(T modal) where T : View, IModal
+        {
+            if (dialog != null)
+            {
+                modal.Dispose();
+                return false;
+            }
+            dialog = modal;
+            modal.Closed += () => dialog = null;
+            Window.Instance.Add(modal);
+            return true;
+        }
+
+        // "Save to..." menu of a video (Watch later, the account's playlists, a new playlist). toast: shows the
+        // outcome on the calling screen.
+        public void SaveToPlaylist(VideoItem video, Action<string> toast)
+        {
+            if (!YouTube.SignedIn())
+            {
+                toast(I18n.T("Sign in (Account menu) to save videos"));
+                return;
+            }
+            ShowModal(new SaveToPlaylistDialog(this, video, toast));
         }
 
         // startMs >= 0: start there (e.g. where the home's video preview was); -1: the usual resume point.

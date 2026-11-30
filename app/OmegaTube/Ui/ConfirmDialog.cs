@@ -7,7 +7,7 @@ namespace OmegaTube.Ui
 {
     // Modal yes / no question over the current screen (scrim + centred card). App routes the keys to it while
     // it is open; "No" has the focus first so a second Back press never confirms by accident.
-    public class ConfirmDialog : View
+    public class ConfirmDialog : View, IModal
     {
         private const int CardW = 760, CardH = 330, DetailCardW = 900, DetailCardH = 470, ButtonW = 240;
 
