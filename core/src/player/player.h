@@ -54,7 +54,8 @@ struct PlayerStats {
     int buffering;     // playback is held until video and audio have enough data again (see update_rebuffering)
 };
 
-// Plays one DASH video track + one audio track (fragmented MP4 or WebM over HTTP) with ESPlayer.
+// Plays one DASH video track + one audio track (fragmented MP4 or WebM over HTTP) with ESPlayer; either may be
+// left out (muted previews: video only; music: audio only).
 class Player {
 public:
     using Clock = std::chrono::steady_clock;
@@ -103,6 +104,8 @@ private:
     void feed_loop(Track& t);
     void control_loop();
     void update_rebuffering();
+    // The track whose index drives seeking and the duration: video, or audio for audio-only playback.
+    Track& index_track() { return cfg_.use_video ? video_ : audio_; }
     int64_t lead_ms(Track& t);        // how far ahead of the playhead the TV's player was fed with this track
     bool track_finished(Track& t);    // nothing more will come from this track (end of the stream)
 

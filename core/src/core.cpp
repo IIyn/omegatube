@@ -25,6 +25,7 @@
 #include "yt/auth.h"
 #include "yt/innertube.h"
 #include "yt/js_solver.h"
+#include "yt/music.h"
 #include "yt/sponsorblock.h"
 #include "yt/watch.h"
 
@@ -111,28 +112,36 @@ omega_player* start_youtube(void* window, int width, int height, omega::yt::Clie
                             const omega::yt::Format* audio, int64_t start_ms,
                             const std::vector<std::string>& skipped_clients, bool& stream_refused) {
     stream_refused = false;
-    OLOG("youtube: video itag %d %dx%d@%d %s %lld kb/s, audio itag %d %s %d Hz", video->itag, video->width,
-         video->height, video->fps, video->codecs.c_str(), static_cast<long long>(video->bitrate / 1000), audio->itag,
-         audio->codecs.c_str(), audio->audio_sample_rate);
+    if (video)
+        OLOG("youtube: video itag %d %dx%d@%d %s %lld kb/s, audio itag %d %s %d Hz", video->itag, video->width,
+             video->height, video->fps, video->codecs.c_str(), static_cast<long long>(video->bitrate / 1000), audio->itag,
+             audio->codecs.c_str(), audio->audio_sample_rate);
+    else
+        OLOG("youtube: audio only, itag %d %s %lld kb/s %d Hz", audio->itag, audio->codecs.c_str(),
+             static_cast<long long>(audio->bitrate / 1000), audio->audio_sample_rate);
 
     omega::PlayerConfig cfg;
     cfg.window = window;
     cfg.width = width;
     cfg.height = height;
-    cfg.video_url = video->url;
+    cfg.video_url = video ? video->url : "";
     cfg.audio_url = audio->url;
+    // Music: no video track, nothing on the video plane (the app draws the whole screen).
+    cfg.use_video = cfg.use_display = video != nullptr;
     // Stream requests carry the User-Agent of the client that resolved them (primary or fallback).
     cfg.stream_headers = info.user_agent.empty() ? client.stream_headers()
                                                  : omega::net::Headers{{"User-Agent", info.user_agent}};
-    cfg.fps = video->fps > 0 ? video->fps : 30;
-    cfg.max_width = video->width;
-    cfg.max_height = video->height;
+    if (video) {
+        cfg.fps = video->fps > 0 ? video->fps : 30;
+        cfg.max_width = video->width;
+        cfg.max_height = video->height;
+    }
     cfg.duration_ms = info.length_s * 1000;
     cfg.live = info.is_live;
     cfg.start_ms = info.is_live ? 0 : start_ms;
     // Expired URLs (403/410): ask InnerTube again and keep the same formats (and audio language).
     std::string id = info.id, audio_track = audio->audio_track_id;
-    int video_itag = video->itag, audio_itag = audio->itag;
+    int video_itag = video ? video->itag : 0, audio_itag = audio->itag;
     cfg.refresh_urls = [id, video_itag, audio_itag, audio_track, skipped_clients](std::string& v, std::string& a) {
         omega::yt::Client fresh_client;
         for (const auto& name : skipped_clients) fresh_client.skip_client(name);
@@ -146,7 +155,7 @@ omega_player* start_youtube(void* window, int width, int height, omega::yt::Clie
             if (f.itag == video_itag) v = f.url;
             if (f.itag == audio_itag && f.audio_track_id == audio_track) a = f.url;
         }
-        return !v.empty() && !a.empty();
+        return (video_itag == 0 || !v.empty()) && !a.empty();
     };
     cfg.app_id = "org.omegatube.app";
     cfg.app_version = kVersion;
@@ -288,6 +297,52 @@ omega_player* omega_player_create_youtube(void* window, int width, int height, c
         if (!client.player(video_id, info, error)) {
             OLOG("youtube %s: %s", video_id, error.c_str());
             // Shown like a bot check: same cause (flagged IP), same advice.
+            set_play_error("login", "STREAM_REFUSED", "", "YouTube refused the video streams");
+            return nullptr;
+        }
+    }
+}
+
+omega_player* omega_player_create_youtube_audio(void* window, int width, int height, const char* video_id,
+                                                int64_t start_ms, const char* audio_track) {
+    std::string id = video_id ? video_id : "";
+    omega::yt::Client client;
+    omega::yt::VideoInfo info;
+    std::string error;
+    if (!client.player(id, info, error)) {
+        OLOG("youtube %s: %s", id.c_str(), error.c_str());
+        const omega::yt::Client::Refusal& r = client.refusal();
+        set_play_error(refusal_kind(r.status), r.status, r.reason, error);
+        return nullptr;
+    }
+    std::vector<std::string> skipped_clients;
+    for (;;) {
+        const omega::yt::Format* audio = omega::yt::pick_audio(info, audio_track ? audio_track : "");
+        if (!audio) {
+            OLOG("youtube %s: no AAC audio format", id.c_str());
+            set_play_error("formats", "", "", "no AAC audio format");
+            return nullptr;
+        }
+        bool stream_refused = false;
+        omega_player* p = start_youtube(window, width, height, client, info, nullptr, audio, start_ms, skipped_clients,
+                                        stream_refused);
+        if (p) {
+            p->formats = {{"available", nlohmann::json::array()}, {"live", info.is_live}, {"title", info.title},
+                          {"author", info.author}, {"description", info.description}, {"views", info.views},
+                          {"channelId", info.channel_id}, {"audioTrack", audio->audio_track_id},
+                          {"audioTracks", audio_tracks_json(info)}, {"captions", nlohmann::json::array()},
+                          {"translations", nlohmann::json::array()}};
+            return p;
+        }
+        if (!stream_refused) {
+            std::vector<std::string> last = omega::log::tail(1);
+            set_play_error("player", "", "", last.empty() ? "" : last.back());
+            return nullptr;
+        }
+        OLOG("youtube %s: streams refused for %s, trying another player client", id.c_str(), info.client.c_str());
+        skipped_clients.push_back(info.client);
+        client.skip_client(info.client);
+        if (!client.player(id, info, error)) {
             set_play_error("login", "STREAM_REFUSED", "", "YouTube refused the video streams");
             return nullptr;
         }
@@ -830,6 +885,46 @@ char* omega_yt_captions(const char* url, const char* translate_to) {
     nlohmann::json list = nlohmann::json::array();
     for (const auto& c : cues) list.push_back({{"start", c.start_ms}, {"end", c.end_ms}, {"text", c.text}});
     return to_c_json({{"cues", list}});
+}
+
+namespace {
+
+nlohmann::json music_track_json(const omega::yt::MusicTrack& t) {
+    return {{"id", t.video_id},  {"title", t.title},         {"artist", t.artist}, {"album", t.album},
+            {"year", t.year},    {"thumbnail", t.thumbnail}, {"square", t.square}, {"duration", t.duration_s}};
+}
+
+}  // namespace
+
+char* omega_music_queue(const char* video_id, const char* playlist_id) {
+    omega::yt::MusicQueue q;
+    std::string error;
+    if (!omega::yt::music_queue(video_id ? video_id : "", playlist_id ? playlist_id : "", q, error))
+        return to_c_json({{"error", error}});
+    nlohmann::json tracks = nlohmann::json::array();
+    for (const auto& t : q.tracks) tracks.push_back(music_track_json(t));
+    return to_c_json({{"track", music_track_json(q.current)},
+                      {"tracks", tracks},
+                      {"playlistId", q.playlist_id},
+                      {"lyricsId", q.lyrics_id}});
+}
+
+char* omega_music_lyrics(const char* video_id, const char* lyrics_id, const char* title, const char* artist,
+                         const char* album, int duration_s) {
+    omega::yt::MusicQueue q;
+    q.current.video_id = video_id ? video_id : "";
+    q.current.title = title ? title : "";
+    q.current.artist = artist ? artist : "";
+    q.current.album = album ? album : "";
+    q.current.duration_s = duration_s;
+    q.lyrics_id = lyrics_id ? lyrics_id : "";
+    omega::yt::Lyrics lyrics;
+    std::string error;
+    if (!omega::yt::fetch_lyrics(q, lyrics, error))
+        return to_c_json(error.empty() ? nlohmann::json{{"none", true}} : nlohmann::json{{"error", error}});
+    nlohmann::json lines = nlohmann::json::array();
+    for (const auto& l : lyrics.lines) lines.push_back({{"t", l.start_ms}, {"text", l.text}});
+    return to_c_json({{"synced", lyrics.synced}, {"source", lyrics.source}, {"lines", lines}});
 }
 
 char* omega_sb_segments(const char* video_id) {

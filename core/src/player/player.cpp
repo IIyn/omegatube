@@ -208,10 +208,10 @@ bool Player::start() {
     }
 
     duration_ms_ = cfg_.duration_ms;
-    if (duration_ms_ == 0 && !video_.segments.empty()) duration_ms_ = video_.segments.back().start_ms;
+    if (duration_ms_ == 0 && !index_track().segments.empty()) duration_ms_ = index_track().segments.back().start_ms;
 
     running_ = true;
-    if (cfg_.start_ms > 0 && !video_.segments.empty()) {
+    if (cfg_.start_ms > 0 && !index_track().segments.empty()) {
         // Start mid-stream: same as a seek, but issued in IDLE before prepare (allowed by ESPlayer).
         int64_t target = std::min<int64_t>(cfg_.start_ms, duration_ms_ > 0 ? duration_ms_ - 1000 : cfg_.start_ms);
         rc = api_->seek(handle_, static_cast<uint64_t>(target));
@@ -297,7 +297,7 @@ void Player::stop_track(Track& t) {
 
 bool Player::seek(int64_t ms) {
     std::lock_guard<std::mutex> lock(seek_mutex_);
-    if (!prepared_ || video_.segments.empty()) return false;
+    if (!prepared_ || index_track().segments.empty()) return false;
     ms = std::max<int64_t>(0, std::min<int64_t>(ms, duration_ms_ > 0 ? duration_ms_ - 1000 : ms));
     // Exact seek: ESPlayer is told the exact target; video is fed from the keyframe segment at or before it
     // (the decoder needs it) and audio from the target. Precision matters for SponsorBlock skips.

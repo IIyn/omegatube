@@ -32,7 +32,7 @@ namespace OmegaTube.Ui
         private static string loopVideoId;   // loop survives the player restart that replays the video
 
         private enum Focus { Hidden, Actions, Timeline, Buttons, Suggestions, Section, Panel, UpNext }
-        private enum Social { Channel, Subscribe, Like, Dislike, Save }
+        private enum Social { Channel, Subscribe, Like, Dislike, Save, Music }
 
         // A pill of the actions row: icon or avatar, then text; sized from its text.
         private class Chip
@@ -232,6 +232,7 @@ namespace OmegaTube.Ui
             AddChip(Social.Like, "thumb_up", T("Like")).View.Hide();
             AddChip(Social.Dislike, "thumb_down", T("Dislike")).View.Hide();
             AddChip(Social.Save, "playlist_add", T("Save"));   // "Save to...": Watch later, a playlist, a new one
+            AddChip(Social.Music, "lyrics", T("Music & lyrics"));   // the same video in the music player (audio only)
             LayoutChips();
             section = new WatchSection(item.Id, Root) { Position = new Position(40 + Theme.FocusMargin, SectionY) };
             section.Toast = text => Toast(text);
@@ -517,7 +518,7 @@ namespace OmegaTube.Ui
             stateLabel.Text = string.Join("\n\n", lines);
         }
 
-        private static (string Title, string Hint) ErrorTexts(PlayError e)
+        internal static (string Title, string Hint) ErrorTexts(PlayError e)
         {
             switch (e.Kind)
             {
@@ -746,6 +747,16 @@ namespace OmegaTube.Ui
                 App.SaveToPlaylist(item, Toast);   // (signed out: it says so)
                 return;
             }
+            if (c.Kind == Social.Music)
+            {
+                if (live)
+                {
+                    Toast(T("Not available for a live"));
+                    return;
+                }
+                App.Replace(new MusicScreen(App, item, player != IntPtr.Zero ? stats.PositionMs : -1));
+                return;
+            }
             if (!signedIn)
             {
                 Toast(c.Kind == Social.Subscribe ? T("Sign in (Account menu) to subscribe") : T("Sign in (Account menu) to rate videos"));
@@ -906,6 +917,9 @@ namespace OmegaTube.Ui
                 LocalStore.SavePosition(item.Id, stats.Eos != 0 ? stats.DurationMs : stats.PositionMs, stats.DurationMs);
             }
         }
+
+        // Completes once every queued decoder step (teardowns) has run: await it before creating a player.
+        internal static Task DecoderIdle => lastTeardown;
 
         internal static void Release(IntPtr p)
         {
@@ -2272,7 +2286,7 @@ namespace OmegaTube.Ui
                  : n >= 1_000 ? T("{0}K", Short(n / 1e3)) : n.ToString();
         }
 
-        private static string Format(long ms)
+        internal static string Format(long ms)
         {
             var t = TimeSpan.FromMilliseconds(Math.Max(0, ms));
             return t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss") : t.ToString(@"m\:ss");

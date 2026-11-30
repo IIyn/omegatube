@@ -286,6 +286,8 @@ namespace OmegaTube
         [UnmanagedFunctionPointer(CallingConvention.Cdecl, CharSet = CharSet.Ansi)] private delegate void LogLineFn(string text);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl, CharSet = CharSet.Ansi)] private delegate IntPtr CreateFn(IntPtr win, int w, int h, string videoUrl, string audioUrl);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl, CharSet = CharSet.Ansi)] private delegate IntPtr CreateYtFn(IntPtr win, int w, int h, string videoId, int maxHeight, string codecs, long startMs, string audioTrack);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl, CharSet = CharSet.Ansi)] private delegate IntPtr CreateYtAudioFn(IntPtr win, int w, int h, string videoId, long startMs, string audioTrack);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr Ip_bbbbbi(byte[] a, byte[] b, byte[] c, byte[] d, byte[] e, int f);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl, CharSet = CharSet.Ansi)] private delegate IntPtr CreatePreviewFn(IntPtr win, int w, int h, string videoId, int maxHeight, string codecs, long startMs);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl, CharSet = CharSet.Ansi)] private delegate void DiagnoseFn(IntPtr win, int w, int h, string videoUrl, string audioUrl);
 
@@ -299,6 +301,9 @@ namespace OmegaTube
         private static CreateFn _playerCreate;
         private static CreateYtFn _playerCreateYouTube;
         private static CreatePreviewFn _playerCreatePreview;
+        private static CreateYtAudioFn _playerCreateYouTubeAudio;
+        private static Ip_bb _musicQueue;
+        private static Ip_bbbbbi _musicLyrics;
         private static I_b _previewPrefetch;
         private static DiagnoseFn _playerDiagnose;
         private static V_ip _playerTogglePause, _playerDestroy, _free;
@@ -328,6 +333,9 @@ namespace OmegaTube
             _playerCreate = Fn<CreateFn>("omega_player_create");
             _playerCreateYouTube = Fn<CreateYtFn>("omega_player_create_youtube");
             _playerCreatePreview = Fn<CreatePreviewFn>("omega_player_create_preview");
+            _playerCreateYouTubeAudio = Fn<CreateYtAudioFn>("omega_player_create_youtube_audio");
+            _musicQueue = Fn<Ip_bb>("omega_music_queue");
+            _musicLyrics = Fn<Ip_bbbbbi>("omega_music_lyrics");
             _previewPrefetch = Fn<I_b>("omega_preview_prefetch");
             _playerLastError = Fn<Ip_v>("omega_player_last_error");
             _playerTogglePause = Fn<V_ip>("omega_player_toggle_pause");
@@ -382,6 +390,8 @@ namespace OmegaTube
         public static void Log(string text) => _logLine(text);
         public static IntPtr PlayerCreate(IntPtr ecoreWindow, int width, int height, string videoUrl, string audioUrl) => _playerCreate(ecoreWindow, width, height, videoUrl, audioUrl);
         public static IntPtr PlayerCreateYouTube(IntPtr ecoreWindow, int width, int height, string videoId, int maxHeight, string codecs, long startMs, string audioTrack) => _playerCreateYouTube(ecoreWindow, width, height, videoId, maxHeight, codecs, startMs, audioTrack);
+        // Music: the audio track only, nothing on the video plane (omega_player_create_youtube_audio). Blocking.
+        public static IntPtr PlayerCreateYouTubeAudio(IntPtr ecoreWindow, int width, int height, string videoId, long startMs, string audioTrack) => _playerCreateYouTubeAudio(ecoreWindow, width, height, videoId, startMs, audioTrack);
         public static IntPtr PlayerLastError() => _playerLastError();
         public static void PlayerTogglePause(IntPtr player) => _playerTogglePause(player);
         public static int PlayerSeek(IntPtr player, long positionMs) => _playerSeek(player, positionMs);
@@ -434,6 +444,9 @@ namespace OmegaTube
         public static IntPtr AuthAccounts() => _authAccounts();
         public static IntPtr AuthSwitch(string id) => _authSwitch(Utf8z(id));
         public static IntPtr SbSegments(string videoId) => _sbSegments(Utf8z(videoId));
+        public static IntPtr MusicQueue(string videoId, string playlistId) => _musicQueue(Utf8z(videoId), Utf8z(playlistId));
+        public static IntPtr MusicLyrics(string videoId, string lyricsId, string title, string artist, string album, int durationS) =>
+            _musicLyrics(Utf8z(videoId), Utf8z(lyricsId), Utf8z(title), Utf8z(artist), Utf8z(album), durationS);
         public static void Free(IntPtr p) => _free(p);
 
         // Managed string -> NUL-terminated UTF-8 (the default ANSI marshalling would mangle non-ASCII).

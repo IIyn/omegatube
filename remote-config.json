@@ -107,6 +107,13 @@
       "clientVersion": "2.20261024.01.00",
       "clientNameId": 1,
       "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
+    },
+    "music": {
+      "_comment": "YouTube Music web client (music player: up-next queue, song metadata, lyrics tab). Read by builds with the music player only.",
+      "clientName": "WEB_REMIX",
+      "clientVersion": "1.20250310.01.00",
+      "clientNameId": 67,
+      "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
     }
   },
   "oauth": {
@@ -122,6 +129,10 @@
   "returnYouTubeDislike": {
     "_comment": "Like / dislike estimates shown under the player title.",
     "api": "https://returnyoutubedislikeapi.com"
+  },
+  "lyrics": {
+    "_comment": "Music player lyrics: LRCLIB (synchronised lyrics, free public API) used when YouTube Music has no synchronised ones. Empty lrclib disables it.",
+    "lrclib": "https://lrclib.net"
   },
   "updates": {
     "repo": "IIyn/omegatube"

@@ -75,6 +75,11 @@ OMEGA_API omega_player* omega_player_create(void* ecore_wl2_window, int width, i
 OMEGA_API omega_player* omega_player_create_youtube(void* ecore_wl2_window, int width, int height, const char* video_id,
                                                     int max_height, const char* codecs, int64_t start_ms,
                                                     const char* audio_track);
+// Audio only (music): the AAC track of a YouTube video, nothing on the video plane. Same arguments, error reporting
+// (omega_player_last_error) and watch history as omega_player_create_youtube; omega_player_formats gives the same
+// keys with no video qualities. Blocking (network): call it off the UI thread.
+OMEGA_API omega_player* omega_player_create_youtube_audio(void* ecore_wl2_window, int width, int height,
+                                                          const char* video_id, int64_t start_ms, const char* audio_track);
 // Muted preview of a YouTube video (the home's "rest on it to see it" playback): video track only (no audio),
 // at most max_height (0 = 720), short read-ahead, and no watch-history reporting. Blocking (network): call it
 // off the UI thread. Release with omega_player_destroy. Returns NULL on failure (the reason is in the log).
@@ -167,6 +172,15 @@ OMEGA_API char* omega_yt_comment_action(const char* video_id, const char* commen
 // Subtitles: a caption track URL (from omega_player_formats), machine-translated to translate_to when not
 // NULL/empty: {"cues":[{"start","end","text"}]} (ms) or {"error"}.
 OMEGA_API char* omega_yt_captions(const char* url, const char* translate_to);
+// YouTube Music (WEB_REMIX). The "up next" queue of a video: playlist_id NULL/empty = the song's radio.
+// {"track":{...},"tracks":[{...}, ...] (after it),"playlistId","lyricsId" (empty: YouTube Music has no lyrics)} or
+// {"error"}; a track is {"id","title","artist","album","year","thumbnail","square" (album cover),"duration" (s)}.
+OMEGA_API char* omega_music_queue(const char* video_id, const char* playlist_id);
+// Lyrics of a track (lyrics_id and the metadata from omega_music_queue), best source first: YouTube Music's synced
+// lyrics, LRCLIB's synced ones (remote-config lyrics.lrclib), then plain text.
+// {"synced":bool,"source","lines":[{"t" (start ms, -1 when not synced),"text"}]}, {"none":true} or {"error"}.
+OMEGA_API char* omega_music_lyrics(const char* video_id, const char* lyrics_id, const char* title, const char* artist,
+                                   const char* album, int duration_s);
 // SponsorBlock: {"segments":[{"category","start","end"}]} (seconds) or {"error"}.
 OMEGA_API char* omega_sb_segments(const char* video_id);
 OMEGA_API void omega_free(void* p);
