@@ -18,6 +18,7 @@ namespace OmegaTube.Ui
         private readonly Widgets.PillButton playAll;
         private readonly FeedGrid grid;
         private int count;
+        private string firstVideo = "";   // "Play all" when the card had no first video (a list read empty then)
         private bool onButton = true;   // until the grid has videos
 
         public PlaylistScreen(App app, VideoItem list) : base(app)
@@ -58,6 +59,10 @@ namespace OmegaTube.Ui
                 titleLabel.Text = page.Title;
             }
             count += page.Items.Count;
+            if (firstVideo.Length == 0 && page.Items.Count > 0)
+            {
+                firstVideo = page.Items[0].Id;
+            }
             countLabel.Text = (string.IsNullOrEmpty(list.Channel) ? "" : list.Channel + "  •  ") +
                               (count == 1 ? T("{0} video", count) : T("{0} videos", count)) +
                               (string.IsNullOrEmpty(page.Continuation) ? "" : "+");
@@ -88,12 +93,13 @@ namespace OmegaTube.Ui
             }
             if (onButton)
             {
-                if (key == "Return")
+                string start = !string.IsNullOrEmpty(list.Id) ? list.Id : firstVideo;
+                if (key == "Return" && start.Length > 0)
                 {
                     // From the start: the card's first video, within the playlist.
                     App.Push(new PlayerScreen(App, new VideoItem
                     {
-                        Id = list.Id, Title = list.Title, Thumbnail = list.Thumbnail, PlaylistId = list.PlaylistId,
+                        Id = start, Title = list.Title, Thumbnail = list.Thumbnail, PlaylistId = list.PlaylistId,
                     }));
                 }
                 else if (key == "Down" && grid.Count > 0)

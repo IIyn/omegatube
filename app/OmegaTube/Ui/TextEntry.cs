@@ -25,6 +25,7 @@ namespace OmegaTube.Ui
         private readonly List<List<TextLabel>> keys = new List<List<TextLabel>>();
         private readonly string placeholder;
         private readonly int maxLength;
+        private readonly string sendLabel;   // the confirm key ("Send" by default)
         private string text;
         private int row = 1, col;
         private bool symbols;
@@ -35,8 +36,10 @@ namespace OmegaTube.Ui
 
         public string Text => text;
 
-        public TextEntry(string title, string placeholder, string initial, int maxLength)
+        // sendLabel: the confirm key's text (null: "Send").
+        public TextEntry(string title, string placeholder, string initial, int maxLength, string sendLabel = null)
         {
+            this.sendLabel = sendLabel;
             this.placeholder = placeholder;
             this.maxLength = maxLength;
             text = initial ?? "";
@@ -97,7 +100,7 @@ namespace OmegaTube.Ui
         public void SetBusy(bool value)
         {
             busy = value;
-            keys[ActionRow][(int)KeyAction.Send].Text = value ? T("Sending…") : T("Send");
+            keys[ActionRow][(int)KeyAction.Send].Text = value ? T("Sending…") : sendLabel ?? T("Send");
         }
 
         private void LabelKeys()
@@ -115,7 +118,7 @@ namespace OmegaTube.Ui
             actions[(int)KeyAction.Space].Text = T("Space");
             actions[(int)KeyAction.Delete].Text = "← " + T("Delete");
             actions[(int)KeyAction.Cancel].Text = T("Cancel");
-            actions[(int)KeyAction.Send].Text = busy ? T("Sending…") : T("Send");
+            actions[(int)KeyAction.Send].Text = busy ? T("Sending…") : sendLabel ?? T("Send");
         }
 
         private void Refresh()

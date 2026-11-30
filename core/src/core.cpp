@@ -583,8 +583,10 @@ char* omega_yt_browse(const char* browse_id, const char* continuation) {
 char* omega_yt_playlist(const char* video_id, const char* playlist_id) {
     omega::yt::Feed feed;
     std::string title, error;
+    std::string token = omega::yt::shared_auth().signed_in() ? omega::yt::shared_auth().access_token(error) : "";
+    error.clear();  // no token: public lists and mixes still work
     if (!omega::yt::shared_client().playlist(video_id ? video_id : "", playlist_id ? playlist_id : "", feed, title,
-                                             error))
+                                             error, token))
         return to_c_json({{"error", error}});
     nlohmann::json j = feed_json(feed);
     j["title"] = title;
@@ -594,8 +596,10 @@ char* omega_yt_playlist(const char* video_id, const char* playlist_id) {
 char* omega_yt_playlist_page(const char* playlist_id, const char* continuation) {
     omega::yt::Feed feed;
     std::string title, error;
+    std::string token = omega::yt::shared_auth().signed_in() ? omega::yt::shared_auth().access_token(error) : "";
+    error.clear();  // no token: public lists still open
     if (!omega::yt::shared_client().playlist_page(playlist_id ? playlist_id : "", continuation ? continuation : "",
-                                                  feed, title, error))
+                                                  feed, title, error, token))
         return to_c_json({{"error", error}});
     nlohmann::json j = feed_json(feed);
     j["title"] = title;
@@ -650,6 +654,53 @@ char* omega_yt_rate(const char* video_id, const char* rating) {
     return account_action([&](const std::string& token, std::string& error) {
         return omega::yt::rate_video(id, r, token, error);
     });
+}
+
+char* omega_yt_library_playlists(void) {
+    std::string error;
+    std::string token = omega::yt::shared_auth().access_token(error);
+    if (token.empty()) return to_c_json({{"error", error.empty() ? "signed out" : error}});
+    std::vector<omega::yt::LibraryPlaylist> lists;
+    if (!omega::yt::shared_client().library_playlists(token, lists, error)) return to_c_json({{"error", error}});
+    nlohmann::json items = nlohmann::json::array();
+    for (const auto& p : lists) {
+        bool mix = p.id.compare(0, 2, "RD") == 0;
+        items.push_back({{"id", p.video_id}, {"title", p.title}, {"channel", p.subtitle}, {"duration", p.count},
+                         {"thumbnail", p.thumbnail}, {"playlistId", p.id}, {"kind", mix ? "mix" : "playlist"},
+                         {"owned", p.owned}});
+    }
+    return to_c_json({{"items", items}});
+}
+
+char* omega_yt_playlist_options(const char* video_id) {
+    std::string error;
+    std::string token = omega::yt::shared_auth().access_token(error);
+    if (token.empty()) return to_c_json({{"error", error.empty() ? "signed out" : error}});
+    std::vector<omega::yt::PlaylistOption> options;
+    if (!omega::yt::playlist_options(video_id ? video_id : "", token, options, error))
+        return to_c_json({{"error", error}});
+    nlohmann::json list = nlohmann::json::array();
+    for (const auto& o : options)
+        list.push_back({{"id", o.id}, {"title", o.title}, {"privacy", o.privacy}, {"contains", o.contains}});
+    return to_c_json({{"playlists", list}});
+}
+
+char* omega_yt_playlist_edit(const char* playlist_id, const char* video_id, int add) {
+    std::string list = playlist_id ? playlist_id : "", id = video_id ? video_id : "";
+    return account_action([&](const std::string& token, std::string& error) {
+        return omega::yt::edit_playlist(list, id, add != 0, token, error);
+    });
+}
+
+char* omega_yt_playlist_create(const char* title, const char* privacy, const char* video_id) {
+    std::string error;
+    std::string token = omega::yt::shared_auth().access_token(error);
+    if (token.empty()) return to_c_json({{"error", error.empty() ? "signed out" : error}});
+    std::string id;
+    if (!omega::yt::create_playlist(title ? title : "", privacy ? privacy : "", video_id ? video_id : "", token, id,
+                                    error))
+        return to_c_json({{"error", error}});
+    return to_c_json({{"playlistId", id}});
 }
 
 char* omega_yt_subscribe(const char* channel_id, int subscribe) {

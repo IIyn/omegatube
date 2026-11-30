@@ -123,6 +123,19 @@ OMEGA_API char* omega_yt_browse(const char* browse_id, const char* continuation)
 OMEGA_API char* omega_yt_playlist(const char* video_id, const char* playlist_id);
 // A whole playlist in order (paged): same JSON as search plus "title" (first page); items carry "playlistId".
 OMEGA_API char* omega_yt_playlist_page(const char* playlist_id, const char* continuation);
+// (Signed in, the list is read as the account: Watch later "WL", Liked videos "LL" and private lists open too.)
+// The account's playlists (Watch later and Liked videos first, then YouTube's order): {"items":[...]} with the
+// feed item keys ("id" = first video, "channel" = privacy or owner, "duration" = video count text, "kind"
+// "playlist" | "mix") plus "owned" (created by the account; false = saved from someone else). {"error"} signed out.
+OMEGA_API char* omega_yt_library_playlists(void);
+// "Save to..." menu of a video: {"playlists":[{"id","title","privacy":"PUBLIC|UNLISTED|PRIVATE","contains":bool}]}
+// (Watch later first, then the account's own playlists) or {"error"}.
+OMEGA_API char* omega_yt_playlist_options(const char* video_id);
+// Adds (add != 0) or removes a video in one of the account's playlists: {"ok":true} or {"error"}.
+OMEGA_API char* omega_yt_playlist_edit(const char* playlist_id, const char* video_id, int add);
+// Creates a playlist holding video_id (NULL/empty: none); privacy PUBLIC | UNLISTED | PRIVATE.
+// {"playlistId"} or {"error"}.
+OMEGA_API char* omega_yt_playlist_create(const char* title, const char* privacy, const char* video_id);
 // Related videos of video_id (player suggestions). Same JSON as search.
 OMEGA_API char* omega_yt_related(const char* video_id);
 // Watch-page details: {"channelId","channel","channelAvatar","subscribers","date","likes","dislikes",

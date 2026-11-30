@@ -263,8 +263,9 @@ views, age); a plugin never sees ids or URLs.
   `openOpacity` (entries other than the current one, folded / open), `underlineColor`. The focused entry's pill is
   the theme's `pillLit` surface.
 - Icons: `icons` replaces an entry's icon by key (package images only; keys: `home`, `search`, `subscriptions`,
-  `history`, `set_account`, `settings`, and the section icons `music`, `gaming`, `trending`, `news`, `sports`,
-  `live`, `kids`); otherwise `iconSuffix` picks a variant of the app's icon when it exists; otherwise the app's icon.
+  `history`, `playlist_play` (Playlists), `set_account`, `settings`, and the section icons `music`, `gaming`,
+  `trending`, `news`, `sports`, `live`, `kids`); otherwise `iconSuffix` picks a variant of the app's icon when it
+  exists; otherwise the app's icon.
 - Ranges: `width` 60–300, `openWidth` up to 700, `shift` 0–100, `fadeTail` 0–600, opacities 0–1.
 - Tube is a `drawer` with `panelOpenColor: "background"`, a light `focusedColor` and `focusedTextColor` dark.
 
@@ -312,8 +313,8 @@ views, age); a plugin never sees ids or URLs.
 { "suggestions": { "card": "wallSmall", "height": 441 } }
 ```
 
-In SDK 1.0 the player itself (controls, captions, watch section) stays native, and only the suggestions row uses
-plugin cards. **Planned for later**: themeable player controls (button surfaces, icons, progress bar colours and
+In SDK 1.0 the player itself (controls, captions, watch section, the "Save to…" playlists dialog) stays native, and
+only the suggestions row uses plugin cards. **Planned for later**: themeable player controls (button surfaces, icons, progress bar colours and
 height, layout of the control bar), in the same token / surface / native-style-with-parameters approach. They are wanted, but not first.
 
 ## strings.json

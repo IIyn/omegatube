@@ -32,7 +32,7 @@ namespace OmegaTube.Ui
         private static string loopVideoId;   // loop survives the player restart that replays the video
 
         private enum Focus { Hidden, Actions, Timeline, Buttons, Suggestions, Section, Panel, UpNext }
-        private enum Social { Channel, Subscribe, Like, Dislike }
+        private enum Social { Channel, Subscribe, Like, Dislike, Save }
 
         // A pill of the actions row: icon or avatar, then text; sized from its text.
         private class Chip
@@ -231,6 +231,7 @@ namespace OmegaTube.Ui
             AddChip(Social.Subscribe, null, T("Subscribe")).View.Hide();
             AddChip(Social.Like, "thumb_up", T("Like")).View.Hide();
             AddChip(Social.Dislike, "thumb_down", T("Dislike")).View.Hide();
+            AddChip(Social.Save, "playlist_add", T("Save"));   // "Save to...": Watch later, a playlist, a new one
             LayoutChips();
             section = new WatchSection(item.Id, Root) { Position = new Position(40 + Theme.FocusMargin, SectionY) };
             section.Toast = text => Toast(text);
@@ -738,6 +739,11 @@ namespace OmegaTube.Ui
                 }
                 string name = details != null && details.Channel.Length > 0 ? details.Channel : item.Channel;
                 App.Replace(new ChannelScreen(App, id, name, details?.ChannelAvatar, details?.Subscribed ?? -1));
+                return;
+            }
+            if (c.Kind == Social.Save)
+            {
+                App.SaveToPlaylist(item, Toast);   // (signed out: it says so)
                 return;
             }
             if (!signedIn)

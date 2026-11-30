@@ -96,6 +96,23 @@ struct VideoDetails {
     int subscribed = -1;        // 1 / 0, -1 unknown
 };
 
+// A playlist of the account's library (TV FEplaylist_aggregation): Watch later, Liked videos, the playlists the
+// account created and the ones it saved (others' playlists, mixes).
+struct LibraryPlaylist {
+    std::string id, title, thumbnail;
+    std::string count;     // display text ("250 videos", "Mix"), may be empty
+    std::string subtitle;  // privacy for the account's own lists ("Private", "Unlisted"), else the owner channel
+    std::string video_id;  // first video (plays the list from its start), empty for an empty list
+    bool owned = false;    // created by the account (Watch later and Liked videos included)
+};
+
+// A playlist the account can add a video to ("Save to..." menu: Watch later first, then the created ones).
+struct PlaylistOption {
+    std::string id, title;
+    std::string privacy;    // PUBLIC | UNLISTED | PRIVATE
+    bool contains = false;  // the video is already in it
+};
+
 struct ChannelInfo {
     std::string title, avatar, subscribers;
 };
@@ -136,11 +153,17 @@ public:
     bool search(const std::string& query, const std::string& continuation, Feed& out, std::string& error);
     // The videos after video_id in a playlist or mix (WEB "next" endpoint with playlistId). A mix is endless:
     // asking again from a later video continues it.
+    // access_token (may be empty): signed in, a playlist (not a mix) is read as the account through TV "next",
+    // which also opens private / unlisted lists; WEB otherwise or if that fails.
     bool playlist(const std::string& video_id, const std::string& playlist_id, Feed& out, std::string& title,
-                  std::string& error);
+                  std::string& error, const std::string& access_token = "");
     // A whole playlist (WEB browse VL<id>), in order, paged; the first page also gives its title.
+    // access_token (may be empty): read as the account through the TV client, which also opens private lists
+    // (Watch later "WL", Liked videos "LL", the account's private / unlisted ones); falls back to WEB.
     bool playlist_page(const std::string& playlist_id, const std::string& continuation, Feed& out,
-                       std::string& title, std::string& error);
+                       std::string& title, std::string& error, const std::string& access_token = "");
+    // The account's playlists (all pages of the TV library), Watch later and Liked videos first.
+    bool library_playlists(const std::string& access_token, std::vector<LibraryPlaylist>& out, std::string& error);
     // Related videos of a watch page, for the player's suggestions row: with an access token the account's
     // suggestions (TV "next"), else (or if that fails) the anonymous WEB "next" ones.
     bool related(const std::string& video_id, const std::string& access_token, Feed& out, std::string& error);
@@ -217,6 +240,20 @@ bool post_reply(const std::string& video_id, const std::string& comment_id, cons
 // action: like, unlike, dislike, undislike.
 bool comment_action(const std::string& video_id, const std::string& comment_id, const std::string& action,
                     const std::string& access_token, std::string& error);
+
+// "Save to..." menu of a video: the account's playlists it can be added to, with whether it is already in them.
+bool playlist_options(const std::string& video_id, const std::string& access_token, std::vector<PlaylistOption>& out,
+                      std::string& error);
+// Adds video_id to (add) or removes it from one of the account's playlists ("WL" = Watch later).
+bool edit_playlist(const std::string& playlist_id, const std::string& video_id, bool add,
+                   const std::string& access_token, std::string& error);
+// Creates a playlist (privacy PUBLIC | UNLISTED | PRIVATE) holding video_id (may be empty); gives its id.
+bool create_playlist(const std::string& title, const std::string& privacy, const std::string& video_id,
+                     const std::string& access_token, std::string& playlist_id, std::string& error);
+
+// Raw POST to an InnerTube endpoint as the signed-in account (TV client + Bearer); dev tooling (ytcheck --account-post).
+bool account_post(const std::string& endpoint, const nlohmann::json& body, const std::string& access_token,
+                  std::string& response, std::string& error);
 
 // Return YouTube Dislike estimates (returnyoutubedislikeapi.com): likes, dislikes; -1 when unknown.
 bool vote_counts(const std::string& video_id, int64_t& likes, int64_t& dislikes, std::string& error);

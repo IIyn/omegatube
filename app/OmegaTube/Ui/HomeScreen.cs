@@ -60,6 +60,7 @@ namespace OmegaTube.Ui
         private bool inRail;
         private bool avatarFocused;  // focus is on the top-left profile avatar (above the rail entries)
         private bool dirty = true;
+        private bool playlistsStale;   // a playlist changed (Save to...): reload the Playlists entry
 
         public HomeScreen(App app) : base(app)
         {
@@ -167,8 +168,9 @@ namespace OmegaTube.Ui
             {
                 // Back from another screen (often a video just watched): History has changed.
                 loadedAt.Remove("history");
-                if (sections[current].Key == "history")
+                if (sections[current].Key == "history" || (playlistsStale && sections[current].Key == "playlists"))
                 {
+                    playlistsStale = playlistsStale && sections[current].Key != "playlists";
                     ShowSection(current);
                 }
                 Feed?.RefreshProgress();
@@ -248,6 +250,14 @@ namespace OmegaTube.Ui
                     Loader = signedIn ? (Func<string, Task<FeedPage>>)(c => YouTube.Browse("FEhistory", c)) : null,
                     EmptyText = T("Sign in to your account (Account menu) to see your history."),
                 },
+                new Section
+                {
+                    // Rows: Watch later's videos, the account's playlists, the saved ones. Not cached: a cached row
+                    // would keep the generic row loader instead of Watch later's own one.
+                    Key = "playlists", Title = T("Playlists"), Icon = "playlist_play", Shelves = true, RefreshOnOpen = true,
+                    Loader = signedIn ? (Func<string, Task<FeedPage>>)PlaylistShelves : null,
+                    EmptyText = T("Sign in to your account (Account menu) to see your playlists."),
+                },
             };
             foreach (HomeRow row in App.Config.HomeRows)
             {
@@ -265,6 +275,51 @@ namespace OmegaTube.Ui
             list.Add(new Section { Key = "account", Title = T("Account"), Icon = "set_account", Embed = () => new AccountScreen(App) });
             list.Add(new Section { Key = "settings", Title = T("Settings"), Icon = "settings", Embed = () => new SettingsScreen(App) });
             return list;
+        }
+
+        // The Playlists entry as rows: "Watch later" (its videos, more as the row is scrolled), "Your playlists"
+        // (Watch later and Liked videos cards first, then the created ones) and "Saved playlists" (others'
+        // playlists and mixes). One page: the library comes whole from the core.
+        private static async Task<FeedPage> PlaylistShelves(string continuation)
+        {
+            if (!string.IsNullOrEmpty(continuation))
+            {
+                return new FeedPage();
+            }
+            Task<FeedPage> watchLater = YouTube.PlaylistPage("WL");
+            FeedPage library = await YouTube.LibraryPlaylists();
+            FeedPage later = await watchLater;
+            if (library.Error != null)
+            {
+                return library;
+            }
+            var page = new FeedPage();
+            if (later.Error == null && later.Items.Count > 0)
+            {
+                page.Shelves.Add(new Shelf
+                {
+                    Title = T("Watch later"), Items = later.Items, Continuation = later.Continuation,
+                    Loader = c => YouTube.PlaylistPage("WL", c),
+                });
+            }
+            List<VideoItem> own = library.Items.FindAll(i => i.Owned), saved = library.Items.FindAll(i => !i.Owned);
+            if (own.Count > 0)
+            {
+                page.Shelves.Add(new Shelf { Title = T("Your playlists"), Items = own, Loader = NoMore });
+            }
+            if (saved.Count > 0)
+            {
+                page.Shelves.Add(new Shelf { Title = T("Saved playlists"), Items = saved, Loader = NoMore });
+            }
+            return page;
+        }
+
+        private static Task<FeedPage> NoMore(string continuation) => Task.FromResult(new FeedPage());
+
+        // A video was saved to / removed from a playlist: the Playlists entry reloads when next on display.
+        public void InvalidatePlaylists()
+        {
+            playlistsStale = true;
         }
 
         // Returns false when the sections are unchanged (nothing rebuilt).

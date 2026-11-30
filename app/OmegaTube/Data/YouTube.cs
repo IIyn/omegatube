@@ -16,6 +16,7 @@ namespace OmegaTube.Data
         public string PlaylistId = "";
         public string Kind = "video";   // video | playlist | mix
         public bool IsList => Kind == "playlist" || Kind == "mix";
+        public bool Owned;   // the account's playlists section: created by the account (else saved from someone else)
     }
 
     // An animated preview decoded by the core into one sprite-sheet image: Frames cells of a Cols x Rows grid
@@ -98,6 +99,13 @@ namespace OmegaTube.Data
         public string Error;
     }
 
+    // A playlist of the "Save to..." menu (Watch later first, then the account's own ones).
+    public class PlaylistOption
+    {
+        public string Id = "", Title = "", Privacy = "";   // PUBLIC | UNLISTED | PRIVATE
+        public bool Contains;                               // the video is in it
+    }
+
     public class AccountInfo
     {
         public string Name, Handle, Photo, Error;
@@ -160,6 +168,61 @@ namespace OmegaTube.Data
         public static Task<FeedPage> PlaylistPage(string playlistId, string continuation = "")
         {
             return Task.Run(() => ToPage(Call(NativeCore.YtPlaylistPage(playlistId, continuation ?? ""))));
+        }
+
+        // The account's playlists: Watch later and Liked videos first, then the created and saved ones
+        // (VideoItem.Owned tells them apart). Items are playlist / mix cards: Id = first video, Duration = video count.
+        public static Task<FeedPage> LibraryPlaylists()
+        {
+            return Task.Run(() =>
+            {
+                object root = Call(NativeCore.YtLibraryPlaylists());
+                FeedPage page = ToPage(root);
+                List<object> raw = Json.Arr(root, "items") ?? new List<object>();
+                for (int i = 0; i < page.Items.Count && i < raw.Count; i++)
+                {
+                    page.Items[i].Owned = Json.Bool(raw[i], "owned");
+                }
+                return page;
+            });
+        }
+
+        // The "Save to..." menu of a video. Null on error.
+        public static Task<List<PlaylistOption>> PlaylistOptions(string videoId)
+        {
+            return Task.Run(() =>
+            {
+                object root = Call(NativeCore.YtPlaylistOptions(videoId));
+                if (Json.Str(root, "error", null) != null)
+                {
+                    return null;
+                }
+                var list = new List<PlaylistOption>();
+                foreach (object o in Json.Arr(root, "playlists") ?? new List<object>())
+                {
+                    list.Add(new PlaylistOption
+                    {
+                        Id = Json.Str(o, "id"), Title = Json.Str(o, "title"), Privacy = Json.Str(o, "privacy"),
+                        Contains = Json.Bool(o, "contains"),
+                    });
+                }
+                return list;
+            });
+        }
+
+        // Adds / removes a video in one of the account's playlists ("WL" = Watch later). Returns the error or null.
+        public static Task<string> PlaylistEdit(string playlistId, string videoId, bool add) =>
+            Task.Run(() => Json.Str(Call(NativeCore.YtPlaylistEdit(playlistId, videoId, add)), "error", null));
+
+        // Creates a playlist (privacy PUBLIC | UNLISTED | PRIVATE) holding videoId. Returns (its id or null, error or null).
+        public static Task<(string, string)> PlaylistCreate(string title, string privacy, string videoId)
+        {
+            return Task.Run(() =>
+            {
+                object root = Call(NativeCore.YtPlaylistCreate(title, privacy, videoId ?? ""));
+                string error = Json.Str(root, "error", null);
+                return (error == null ? Json.Str(root, "playlistId") : null, error);
+            });
         }
 
         public static Task<FeedPage> Channel(string channelId, string continuation = "")

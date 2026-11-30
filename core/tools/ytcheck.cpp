@@ -1,4 +1,5 @@
 // Host tool, same code as the TV core:
+// Env LOG=<file> writes the core's log there.
 //   ytcheck --get <url>          HTTPS sanity check (prints status + size)
 //   ytcheck --sb <videoId>        SponsorBlock segments
 //   ytcheck --signin              Google device-flow sign-in, then signed-in home + subscriptions
@@ -10,6 +11,9 @@
 //   ytcheck --channel <channelId>  channel header + first videos
 //   ytcheck --comments <videoId> [new]  comments header + first two pages (new: newest first)
 //   ytcheck --post-comment <videoId> <text>  posts a comment as the --signin account
+//   ytcheck --library / --save-options <videoId>  the account's playlists / a video's "Save to..." menu
+//   ytcheck --playlist-add|--playlist-remove <listId> <videoId>, --playlist-create <title> <privacy> [videoId]
+//                                (write to the --signin account)
 //   ytcheck --range <url> [MB] [out]  downloads MB megabytes through RangeReader (1 MB ranges, kept-alive)
 //   ytcheck <videoId> [MB]       resolves formats via InnerTube and downloads the whole audio stream and
 //                                the first MB megabytes (default 100) of the 1080p H.264 stream via ranges.
@@ -53,6 +57,7 @@ static bool drain(const char* label, const omega::yt::Format& f, const omega::ne
 
 int main(int argc, char** argv) {
     omega::cfg::init("");  // built-in remote-config.json defaults
+    if (const char* log = getenv("LOG")) omega::log::init_file(log);  // LOG=<file>: the core's log lines
     if (argc >= 3 && strcmp(argv[1], "--get") == 0) {
         omega::net::Request req;
         req.url = argv[2];
@@ -99,10 +104,16 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (argc >= 4 && strcmp(argv[1], "--playlist") == 0) {
+        // Signed in (./omegatube-auth.json) the list is read as the account (private lists); ANON=1: not.
         omega::yt::Client client;
         omega::yt::Feed feed;
-        std::string title, error;
-        if (!client.playlist(argv[2], argv[3], feed, title, error)) {
+        std::string title, error, token;
+        if (!getenv("ANON")) {
+            omega::yt::Auth& auth = omega::yt::shared_auth();
+            auth.init("omegatube-auth.json");
+            if (auth.signed_in()) token = auth.access_token(error);
+        }
+        if (!client.playlist(argv[2], argv[3], feed, title, error, token)) {
             printf("playlist failed: %s\n", error.c_str());
             return 1;
         }
@@ -137,12 +148,18 @@ int main(int argc, char** argv) {
     }
     if (argc >= 3 && strcmp(argv[1], "--playlist-page") == 0) {
         // A whole playlist page by page: --playlist-page <listId> [pages]
+        // Signed in (./omegatube-auth.json) the list is read as the account (WL, LL, private lists); ANON=1: not.
         omega::yt::Client client;
-        std::string title, error, cont;
+        std::string title, error, cont, token;
+        if (!getenv("ANON")) {
+            omega::yt::Auth& auth = omega::yt::shared_auth();
+            auth.init("omegatube-auth.json");
+            if (auth.signed_in()) token = auth.access_token(error);
+        }
         int pages = argc > 3 ? atoi(argv[3]) : 1;
         for (int p = 0; p < pages; p++) {
             omega::yt::Feed feed;
-            if (!client.playlist_page(argv[2], cont, feed, title, error)) {
+            if (!client.playlist_page(argv[2], cont, feed, title, error, token)) {
                 printf("playlist page failed: %s\n", error.c_str());
                 return 1;
             }
@@ -425,6 +442,67 @@ int main(int argc, char** argv) {
                    feed.items[i].channel.c_str(), feed.items[i].duration.c_str(), feed.items[i].views.c_str(),
                    feed.items[i].published.c_str());
         return feed.items.empty() ? 1 : 0;
+    }
+    if (argc >= 2 && (strcmp(argv[1], "--library") == 0 || strcmp(argv[1], "--save-options") == 0 ||
+                      strcmp(argv[1], "--playlist-add") == 0 || strcmp(argv[1], "--playlist-remove") == 0 ||
+                      strcmp(argv[1], "--playlist-create") == 0)) {
+        // --library                         the account's playlists (own / saved)
+        // --save-options <videoId>          the "Save to..." menu of a video
+        // --playlist-add|--playlist-remove <listId> <videoId>   (writes to the real account)
+        // --playlist-create <title> <PUBLIC|UNLISTED|PRIVATE> [videoId]   (writes to the real account)
+        omega::yt::Auth& auth = omega::yt::shared_auth();
+        auth.init("omegatube-auth.json");
+        std::string error;
+        std::string token = auth.access_token(error);
+        if (token.empty()) {
+            printf("signed out (run --signin): %s\n", error.c_str());
+            return 1;
+        }
+        bool ok = false;
+        if (strcmp(argv[1], "--library") == 0) {
+            omega::yt::Client client;
+            std::vector<omega::yt::LibraryPlaylist> lists;
+            ok = client.library_playlists(token, lists, error);
+            for (const auto& p : lists)
+                printf("%s %-36s | %s | %s | %s | first %s\n", p.owned ? "own  " : "saved", p.id.c_str(), p.title.c_str(),
+                       p.subtitle.c_str(), p.count.c_str(), p.video_id.c_str());
+            if (ok) printf("%zu playlists\n", lists.size());
+        } else if (strcmp(argv[1], "--save-options") == 0 && argc >= 3) {
+            std::vector<omega::yt::PlaylistOption> options;
+            ok = omega::yt::playlist_options(argv[2], token, options, error);
+            for (const auto& o : options)
+                printf("[%c] %-36s | %s | %s\n", o.contains ? 'x' : ' ', o.id.c_str(), o.title.c_str(), o.privacy.c_str());
+        } else if ((strcmp(argv[1], "--playlist-add") == 0 || strcmp(argv[1], "--playlist-remove") == 0) && argc >= 4) {
+            ok = omega::yt::edit_playlist(argv[2], argv[3], argv[1][11] == 'a', token, error);
+        } else if (strcmp(argv[1], "--playlist-create") == 0 && argc >= 4) {
+            std::string id;
+            ok = omega::yt::create_playlist(argv[2], argv[3], argc > 4 ? argv[4] : "", token, id, error);
+            if (ok) printf("created %s\n", id.c_str());
+        } else {
+            error = "missing arguments";
+        }
+        printf("%s%s\n", ok ? "ok" : "failed: ", ok ? "" : error.c_str());
+        return ok ? 0 : 1;
+    }
+    if (argc >= 5 && strcmp(argv[1], "--account-post") == 0) {
+        // Raw signed-in request: --account-post <endpoint> '<json body>' <out file>. Careful: write endpoints act
+        // on the real account.
+        omega::yt::Auth& auth = omega::yt::shared_auth();
+        auth.init("omegatube-auth.json");
+        std::string error, response;
+        std::string token = auth.access_token(error);
+        nlohmann::json body = nlohmann::json::parse(argv[3], nullptr, false);
+        if (token.empty() || body.is_discarded()) {
+            printf("failed: %s\n", token.empty() ? "signed out (run --signin)" : "invalid json body");
+            return 1;
+        }
+        bool ok = omega::yt::account_post(argv[2], body, token, response, error);
+        if (FILE* f = fopen(argv[4], "wb")) {
+            fwrite(response.data(), 1, response.size(), f);
+            fclose(f);
+        }
+        printf("%s: %zu bytes -> %s%s%s\n", argv[2], response.size(), argv[4], ok ? "" : ", failed: ", error.c_str());
+        return ok ? 0 : 1;
     }
     if (argc >= 2 && strcmp(argv[1], "--account") == 0) {
         omega::yt::Auth& auth = omega::yt::shared_auth();

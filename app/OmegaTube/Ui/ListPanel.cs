@@ -6,13 +6,16 @@ using Tizen.NUI.BaseComponents;
 namespace OmegaTube.Ui
 {
     // Player option list (subtitles, audio, speed, quality): a title, one line per choice with a check mark on
-    // the current one, the focused line lit. Long lists scroll with the focus.
+    // the current one, the focused line lit. Long lists scroll with the focus. Also a multiple-choice list (the
+    // "Save to..." playlists): several lines checked, toggled in place with SetChecked; an item can carry its own
+    // icon instead of the check mark ("+" of "New playlist").
     public class ListPanel : View
     {
         public class Item
         {
             public string Text, Detail;
             public bool Checked;
+            public string Icon;   // shown instead of the check mark, always (null: the check mark when Checked)
         }
 
         private const int LineH = 66, Top = 84, MaxVisible = 8, Pad = 20;
@@ -41,7 +44,8 @@ namespace OmegaTube.Ui
         }
 
         // Shows the list with its bottom-right corner at (right, bottom).
-        public void Open(string heading, List<Item> list, int right, int bottom, int width = 560)
+        // startIndex: the line focused first (-1: the checked one, as in a single-choice list).
+        public void Open(string heading, List<Item> list, int right, int bottom, int width = 560, int startIndex = -1)
         {
             foreach (View r in rows)
             {
@@ -52,14 +56,14 @@ namespace OmegaTube.Ui
             items = list;
             title.Text = heading;
             title.SizeWidth = width - 64;
-            Index = Math.Max(0, list.FindIndex(i => i.Checked));
+            Index = startIndex >= 0 ? Math.Min(startIndex, Math.Max(0, list.Count - 1)) : Math.Max(0, list.FindIndex(i => i.Checked));
             for (int i = 0; i < list.Count; i++)
             {
                 var row = Widgets.Rounded(Color.Transparent, width - 2 * Pad, LineH - 6, 14);
                 row.Position = new Position(Pad, i * LineH);
-                var check = Widgets.Icon("check", 34);
+                var check = Widgets.Icon(list[i].Icon ?? "check", 34);
                 check.Position = new Position(18, (LineH - 6 - 34) / 2);
-                Widgets.SetVisible(check, list[i].Checked);
+                Widgets.SetVisible(check, list[i].Checked || list[i].Icon != null);
                 row.Add(check);
                 bool detail = !string.IsNullOrEmpty(list[i].Detail);
                 var text = Widgets.Label(list[i].Text, Theme.Player.BodySize + 2, Theme.Player.Text, width - 2 * Pad - 90, detail ? 36 : LineH - 6);
@@ -82,6 +86,19 @@ namespace OmegaTube.Ui
             lines.PositionY = 0;
             Show();
             Refresh(false);
+        }
+
+        public int Count => items.Count;
+
+        // Multiple-choice lists: shows or hides a line's check mark (the item is updated too).
+        public void SetChecked(int index, bool on)
+        {
+            if (index < 0 || index >= rows.Count)
+            {
+                return;
+            }
+            items[index].Checked = on;
+            Widgets.SetVisible(rows[index].GetChildAt(0), on || items[index].Icon != null);
         }
 
         public void Move(int delta)
