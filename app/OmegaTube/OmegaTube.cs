@@ -110,6 +110,11 @@ namespace OmegaTube
                 {
                     NativeCore.LogInitUdp(host, (int)Util.Json.Num(dev, "logPort", 5555));
                 }
+                string pluginIndex = Util.Json.Str(dev, "pluginIndex");
+                if (pluginIndex.Length > 0)
+                {
+                    Plugins.PluginStore.UseDevIndex(pluginIndex);   // local plugins in the official list
+                }
             }
             catch (Exception e)
             {

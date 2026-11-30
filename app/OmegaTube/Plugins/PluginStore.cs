@@ -39,6 +39,16 @@ namespace OmegaTube.Plugins
     public static class PluginStore
     {
         public const string IndexUrl = "https://iiyn.github.io/omegatube/plugins/index.json";
+
+        // Dev builds (res/dev.json "pluginIndex", see tools/plugin-index/serve_dev.py): a local index replaces the
+        // official one, so plugins being made show up in the official list and install in one click. Never set in
+        // a release build.
+        public static string DevIndexUrl { get; private set; }
+
+        // Changes each time a new index is read (Settings lists it again).
+        public static int IndexVersion { get; private set; }
+
+        private static string IndexFile => Path.Combine(root, DevIndexUrl != null ? "index-dev.json" : "index.json");
         private const int MaxZipBytes = 20 << 20;
         private const long MaxUnpackedBytes = 20 << 20;
         private const int MaxEntries = 1000;
@@ -62,11 +72,7 @@ namespace OmegaTube.Plugins
                 {
                     Directory.Delete(d, true);   // an install cut short by the app closing
                 }
-                string cached = Path.Combine(root, "index.json");
-                if (File.Exists(cached))
-                {
-                    index = ParseIndex(Json.Parse(File.ReadAllText(cached)));
-                }
+                LoadCachedIndex();
             }
             catch (Exception e)
             {
@@ -231,11 +237,31 @@ namespace OmegaTube.Plugins
 
         // ---- official index ----
 
+        private static void LoadCachedIndex()
+        {
+            index = File.Exists(IndexFile) ? ParseIndex(Json.Parse(File.ReadAllText(IndexFile))) : new List<OfficialPlugin>();
+        }
+
+        // Dev builds only (read from res/dev.json at start-up).
+        public static void UseDevIndex(string url)
+        {
+            DevIndexUrl = url;
+            try
+            {
+                LoadCachedIndex();
+            }
+            catch (Exception e)
+            {
+                Tizen.Log.Error("OmegaTube", "plugins: dev index: " + e.Message);
+            }
+        }
+
         // Downloads the index (kept for the next launches). False when it could not be had: the cached copy stays.
         public static async Task<bool> RefreshIndex()
         {
-            string path = Path.Combine(root, "index.json");
-            object res = await Task.Run(() => YouTube.Call(NativeCore.Download(IndexUrl, path, MaxIndexBytes)));
+            string path = IndexFile;
+            string url = DevIndexUrl ?? IndexUrl;
+            object res = await Task.Run(() => YouTube.Call(NativeCore.Download(url, path, MaxIndexBytes)));
             string error = Json.Str(res, "error", null);
             if (error != null)
             {
@@ -245,6 +271,7 @@ namespace OmegaTube.Plugins
             try
             {
                 index = ParseIndex(Json.Parse(File.ReadAllText(path)));
+                IndexVersion++;
                 return true;
             }
             catch (Exception e)
@@ -279,7 +306,7 @@ namespace OmegaTube.Plugins
                 Match m = Regex.Match(o.Sdk, @"^(\d+)\.(\d+)$");
                 o.Compatible = m.Success && int.Parse(m.Groups[1].Value) == PluginPackage.SdkMajor
                                && int.Parse(m.Groups[2].Value) <= PluginPackage.SdkMinor;
-                if (o.Id.Length > 0 && o.Name.Length > 0 && o.Url.StartsWith("https://") && o.Sha256.Length == 64)
+                if (o.Id.Length > 0 && o.Name.Length > 0 && (o.Url.StartsWith("https://") || DevIndexUrl != null && o.Url.StartsWith("http://")) && o.Sha256.Length == 64)
                 {
                     list.Add(o);
                 }

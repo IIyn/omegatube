@@ -197,6 +197,23 @@ namespace OmegaTube.Ui
             list.PositionY = 20;
             scroll?.Stop();
             Refresh();
+            if (PluginStore.DevIndexUrl != null && categories[i].Build == BuildInterface && !pluginBusy)
+            {
+                UiGuard.Fire("SettingsScreen.DevIndex", RefreshDevIndex);
+            }
+        }
+
+        // Dev builds: the local plugin list again each time Interface opens (a plugin being made has changed).
+        private async Task RefreshDevIndex()
+        {
+            int before = PluginStore.IndexVersion;
+            await PluginStore.RefreshIndex();
+            if (PluginStore.IndexVersion != before && Root.HasBody() && categories[category].Build == BuildInterface && moving == null)
+            {
+                BuildRows();
+                index = Math.Min(index, Math.Max(0, rows.Count - 1));
+                Refresh();
+            }
         }
 
         private void BuildRows()
