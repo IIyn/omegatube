@@ -14,7 +14,8 @@
       "sdk": "1.0",
       "url": "https://github.com/IIyn/catppuccin-latte-omegatube-plugin/releases/download/v1.0.0/plugin.zip",
       "sha256": "8e0d6e435526f8fdf5627cc3df49034953a7918cab5da0e672e3a577e55e53b2",
-      "validated": "2026-11-30"
+      "validated": "2026-11-30",
+      "preview": "img/io.github.iiyn.catppuccin-latte.jpg"
     }
   ]
 }
