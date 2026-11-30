@@ -40,7 +40,7 @@
 - **Audio tracks** for multi-language videos, playback speed and loop.
 - **Dislike counts**, from [Return YouTube Dislike](https://returnyoutubedislike.com).
 - **A remote-friendly interface** that follows SmartTube's layout, with a customisable side menu.
-- **Two home interfaces** (Settings → General → Interface): **Omega**, the classic one, and **Glorious**, an immersive one: the focused video's artwork fills the screen, the menu folds into a pill, cards have glass styling, and resting on a card plays a muted video preview (first row) or an animated preview (the other rows). Both previews can be switched off in Settings.
+- **Interface plugins** (Settings → Interface): new looks for the app, made by the community and installed by address or from the [official list](https://iiyn.github.io/omegatube/plugins/). A plugin is data only (JSON and images): it cannot see your accounts or reach the network. Examples: [Glorious](https://github.com/saalmaan/glorious-omegatube-plugin), an immersive home where the focused video fills the screen, and [Catppuccin Latte](https://github.com/IIyn/catppuccin-latte-omegatube-plugin), a light theme that documents every key. Format: [docs/plugins.md](docs/plugins.md).
 - **Languages**: English, French, Spanish.
 
 ## Why OmegaTube?
@@ -260,6 +260,24 @@ Never publish a build made with `OMEGA_DEV_LOG`. A plain `scripts/build-app.sh` 
 
 Every build also writes the log to `omega.log` in the app's data folder (the previous session is kept as `omega.log.prev`); that's what users attach from the [report screen](#reporting-a-bug). The issue form is `.github/ISSUE_TEMPLATE/bug.yml`: its field ids must match the URL built in `app/OmegaTube/BugReport.cs`.
 
+### Developing an interface plugin
+
+A dev build can list the plugins you are making as official ones: they install from Settings › Interface in one
+click, with no address to type, and a change shows up as an update. Run the dev server from the folder that holds
+your plugins (each with its `plugin.json`), then build with the address it prints:
+
+```sh
+tools/plugin-index/serve_dev.py ../my-theme-omegatube-plugin --host 192.168.1.17   # your PC's address (10.0.2.2 from the emulator)
+OMEGA_DEV_PLUGINS=http://192.168.1.17:8767/index.json scripts/build-app.sh       # writes res/dev.json (git-ignored)
+TV_IP=192.168.1.x scripts/deploy.sh
+```
+
+On the TV, Settings › Interface › Official plugins shows "My theme (dev)": OK installs it. After editing the plugin,
+leave Interface and open it again: the list is read again and the plugin offers an update. Several folders can be
+served at once, and `OMEGA_DEV_LOG` can be added to see in the log what the app found wrong in a plugin. The
+format is in [docs/plugins.md](docs/plugins.md), and [Catppuccin Latte](https://github.com/IIyn/catppuccin-latte-omegatube-plugin)
+is a complete example. Never publish a build made with `OMEGA_DEV_PLUGINS`.
+
 ### Testing on the PC
 
 The core builds natively as well, with tools that run the same code as the TV:
@@ -282,8 +300,8 @@ app/OmegaTube/        C# shell: OmegaTube.cs (app + navigation), Ui/ (screens), 
 core/                 C++ core: include/omega/core.h (C API), src/{net,media,player,yt,util}, tools/
 toolchain/            Docker cross toolchain (Tizen 6.0 rootstrap, armv7, softfp; the core is held to glibc 2.24 so 5.5 TVs load it)
 scripts/              fetch-deps, build-core, build-app, deploy, gen-cert, install-tv, serve-test-media
-tools/                samsung-cert (headless certificate generator), yt-probe, flaky-server, and the generators of the
-                      Glorious images (glass-panel, nav-fade, hero-scrims, preview-ring, outline-icons)
+tools/                samsung-cert (headless certificate generator), yt-probe, flaky-server, plugin-index (official
+                      plugins list), and the image generators (glass-panel, nav-fade, hero-scrims, preview-ring, stall-ring)
 remote-config.json    YouTube client parameters, fetched by the app at startup
 VERSION               the single version number (copied into the manifest and the core at build time)
 ```
