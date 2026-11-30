@@ -286,6 +286,37 @@ int main(int argc, char** argv) {
         printf("%zu cues\n", cues.size());
         return cues.empty() ? 1 : 0;
     }
+    if (argc >= 3 && strcmp(argv[1], "--music-type") == 0) {
+        // --music-type <id>...: YouTube Music's kind of each video (ATV song, OMV clip, UGC other).
+        for (int i = 2; i < argc; ++i) {
+            std::string type, error;
+            if (omega::yt::music_video_type(argv[i], type, error)) printf("%s %s\n", argv[i], type.empty() ? "-" : type.c_str());
+            else printf("%s error: %s\n", argv[i], error.c_str());
+        }
+        return 0;
+    }
+    if (argc >= 2 && strcmp(argv[1], "--music-home") == 0) {
+        // --music-home [pages]: YouTube Music's home rows (and the following pages).
+        int pages = argc > 2 ? atoi(argv[2]) : 2;
+        std::string cont, error;
+        for (int page = 0; page < pages; ++page) {
+            omega::yt::Feed feed;
+            if (!omega::yt::music_home(cont, feed, error)) {
+                printf("music home failed: %s\n", error.c_str());
+                return 1;
+            }
+            for (const auto& sh : feed.shelves) {
+                printf("== %s (%zu)\n", sh.title.c_str(), sh.items.size());
+                for (size_t i = 0; i < sh.items.size() && i < 3; ++i)
+                    printf("   %-8s id=%-11s list=%-34s '%s' / '%s'\n   %s\n", sh.items[i].kind.c_str(),
+                           sh.items[i].video_id.c_str(), sh.items[i].playlist_id.c_str(), sh.items[i].title.c_str(),
+                           sh.items[i].channel.c_str(), sh.items[i].thumbnail.c_str());
+            }
+            cont = feed.continuation;
+            if (cont.empty()) break;
+        }
+        return 0;
+    }
     if (argc >= 3 && strcmp(argv[1], "--lyrics") == 0) {
         // --lyrics <videoId> [playlistId]: YouTube Music queue + lyrics (each source, then the app's pick).
         omega::yt::MusicQueue q;

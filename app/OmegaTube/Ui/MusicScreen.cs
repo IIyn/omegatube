@@ -84,8 +84,10 @@ namespace OmegaTube.Ui
         {
             this.startMs = Math.Max(0, startMs);
             playlistId = item.PlaylistId ?? "";
-            current = new MusicTrack { Id = item.Id, Title = item.Title ?? "", Artist = item.Channel ?? "",
-                                       Thumbnail = "https://i.ytimg.com/vi/" + item.Id + "/hq720.jpg" };
+            // An album / playlist card has no video yet (Id empty): its first track comes with the queue.
+            current = new MusicTrack { Id = item.Id ?? "", Title = item.Title ?? "", Artist = item.Channel ?? "",
+                                       Thumbnail = string.IsNullOrEmpty(item.Id) ? item.Thumbnail ?? ""
+                                                                                 : "https://i.ytimg.com/vi/" + item.Id + "/hq720.jpg" };
             Root.BackgroundColor = Color.Black;
 
             // The cover, huge and dim, as the backdrop (no blur on Tizen 5.5), under a dark veil.
@@ -208,7 +210,10 @@ namespace OmegaTube.Ui
             tick.Tick += (s, e) => UiGuard.Tick("MusicScreen.OnTick", () => { OnTick(); return true; });
             tick.Start();
             pendingStartMs = startMs;
-            startAt = DateTime.Now;   // the first track starts at once
+            if (current.Id.Length > 0)
+            {
+                startAt = DateTime.Now;   // the first track starts at once (a list's, once the queue names it)
+            }
             int gen = generation;
             UiGuard.Fire("MusicScreen.LoadQueue", () => LoadQueue(current.Id, gen, true));
         }
@@ -295,17 +300,33 @@ namespace OmegaTube.Ui
             else if (first && !string.IsNullOrEmpty(playlistId))
             {
                 // YouTube Music does not open this list (private, or the account's own): its videos as tracks.
-                FeedPage page = await YouTube.Playlist(id, playlistId);
+                FeedPage page = id.Length > 0 ? await YouTube.Playlist(id, playlistId) : await YouTube.PlaylistPage(playlistId);
                 if (closing || gen != generation)
                 {
                     return;
                 }
                 upNext = page.Items.ConvertAll(v => new MusicTrack { Id = v.Id, Title = v.Title ?? "", Artist = v.Channel ?? "",
                                                                      Thumbnail = "https://i.ytimg.com/vi/" + v.Id + "/hq720.jpg" });
+                if (id.Length == 0 && upNext.Count > 0)
+                {
+                    current = upNext[0];   // the list's whole page: play it from the top
+                    upNext.RemoveAt(0);
+                    ShowTrack();
+                }
             }
             else if (q.Error != null)
             {
                 NativeCore.Log("music queue " + id + ": " + q.Error);
+            }
+            if (first && id.Length == 0)
+            {
+                if (current.Id.Length == 0)
+                {
+                    SetLoading(false);
+                    ShowLyricsState(T("Cannot play this list"));
+                    return;
+                }
+                startAt = DateTime.Now;
             }
             queueIndex = Math.Min(queueIndex, Math.Max(0, upNext.Count - 1));
             BuildQueue();
@@ -772,6 +793,7 @@ namespace OmegaTube.Ui
                     break;
                 case Action.Video:
                     var video = current.ToItem(playlistId);
+                    PlayerScreen.KeepAsVideo(video.Id);   // the user wants the picture: no switching back
                     App.Replace(new PlayerScreen(App, video, player != IntPtr.Zero ? stats.PositionMs : 0));
                     return;
             }

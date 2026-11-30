@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 
+#include "yt/innertube.h"
+
 namespace omega::yt {
 
 // A song as YouTube Music describes it (WEB_REMIX "next"): cleaner artist / album than a video's title and channel.
@@ -34,8 +36,17 @@ struct Lyrics {
     std::string source;  // "YouTube Music · Source: Musixmatch", "LRCLIB"...
 };
 
-// WEB_REMIX "next" for video_id (playlist_id empty: the song's radio, RDAMVM<id>).
+// YouTube Music's home rows (WEB_REMIX browse FEmusic_home, anonymous): Feed::shelves of items flagged music;
+// continuation = the previous Feed::continuation for the following rows.
+bool music_home(const std::string& continuation, Feed& out, std::string& error);
+
+// WEB_REMIX "next" for video_id (empty: the list's first track) (playlist_id empty: the song's radio, RDAMVM<id>).
 bool music_queue(const std::string& video_id, const std::string& playlist_id, MusicQueue& out, std::string& error);
+
+// YouTube Music's kind of a video (WEB_REMIX "next" without a list, ~20 KB): "MUSIC_VIDEO_TYPE_ATV" (a song's
+// audio track), "_OMV" (official music video), "_UGC" (anything else: vlogs, films, fan uploads)... Answers are
+// cached for the session.
+bool music_video_type(const std::string& video_id, std::string& type, std::string& error);
 
 // Lyrics of a track, best first: YouTube Music's synchronised lyrics, LRCLIB's synchronised ones (remote-config
 // lyrics.lrclib, empty disables it), YouTube Music's plain text, LRCLIB's plain text. Returns false with an empty

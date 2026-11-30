@@ -592,7 +592,8 @@ nlohmann::json items_json(const std::vector<omega::yt::FeedItem>& list) {
                          {"live", it.is_live},
                          {"watched", it.watched_percent},
                          {"playlistId", it.playlist_id},
-                         {"kind", it.kind}});
+                         {"kind", it.kind},
+                         {"music", it.music}});
     return items;
 }
 
@@ -895,6 +896,21 @@ nlohmann::json music_track_json(const omega::yt::MusicTrack& t) {
 }
 
 }  // namespace
+
+char* omega_music_home(const char* continuation) {
+    omega::yt::Feed feed;
+    std::string error;
+    if (!omega::yt::music_home(continuation ? continuation : "", feed, error)) return to_c_json({{"error", error}});
+    return to_c_json(feed_json(feed));
+}
+
+char* omega_music_type(const char* video_id) {
+    std::string type, error;
+    if (!omega::yt::music_video_type(video_id ? video_id : "", type, error)) return to_c_json({{"error", error}});
+    const std::string prefix = "MUSIC_VIDEO_TYPE_";
+    if (type.rfind(prefix, 0) == 0) type = type.substr(prefix.size());
+    return to_c_json({{"type", type}, {"music", type == "ATV" || type == "OMV"}});
+}
 
 char* omega_music_queue(const char* video_id, const char* playlist_id) {
     omega::yt::MusicQueue q;

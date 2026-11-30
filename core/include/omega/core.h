@@ -175,6 +175,13 @@ OMEGA_API char* omega_yt_captions(const char* url, const char* translate_to);
 // YouTube Music (WEB_REMIX). The "up next" queue of a video: playlist_id NULL/empty = the song's radio.
 // {"track":{...},"tracks":[{...}, ...] (after it),"playlistId","lyricsId" (empty: YouTube Music has no lyrics)} or
 // {"error"}; a track is {"id","title","artist","album","year","thumbnail","square" (album cover),"duration" (s)}.
+// YouTube Music's home (anonymous): {"shelves":[{"title","items":[...]}],"continuation"} with the feed item keys,
+// plus "music": true. Songs and videos have "id"; albums and playlists "playlistId" (kind "playlist", "id" may be
+// empty: the music player starts the list from its first track). continuation: the previous page's, for more rows.
+OMEGA_API char* omega_music_home(const char* continuation);
+// Whether a video is music for YouTube Music: {"type":"ATV" (a song) | "OMV" (official music video) | "UGC" (other)
+// | ...,"music":bool (ATV or OMV)} or {"error"}. Cached; a small request otherwise.
+OMEGA_API char* omega_music_type(const char* video_id);
 OMEGA_API char* omega_music_queue(const char* video_id, const char* playlist_id);
 // Lyrics of a track (lyrics_id and the metadata from omega_music_queue), best source first: YouTube Music's synced
 // lyrics, LRCLIB's synced ones (remote-config lyrics.lrclib), then plain text.

@@ -30,6 +30,9 @@ namespace OmegaTube.Ui
         // Kept across videos for the session, like YouTube.
         private static double sessionSpeed = 1.0;
         private static string loopVideoId;   // loop survives the player restart that replays the video
+        // Videos the user chose to watch rather than hear (music player's Video button): never sent back to it.
+        private static readonly HashSet<string> keptAsVideo = new HashSet<string>();
+        private bool musicChecked;
 
         private enum Focus { Hidden, Actions, Timeline, Buttons, Suggestions, Section, Panel, UpNext }
         private enum Social { Channel, Subscribe, Like, Dislike, Save, Music }
@@ -444,7 +447,29 @@ namespace OmegaTube.Ui
             string codecs = App.Config.Player.Codecs;
             string audio = audioTrack;
             ShowLoading(T("Loading…"), opaque: true);
+            // A song or a music clip: the music player instead (asked while the previous player is torn down).
+            Task<bool?> isMusic = null;
+            if (!musicChecked && !item.Live && App.Config.Player.MusicPlayer && App.Config.Player.MusicDetect
+                && !keptAsVideo.Contains(item.Id))
+            {
+                isMusic = YouTube.IsMusic(item.Id);
+            }
+            musicChecked = true;   // once: restarts (quality, audio track) stay here
             await lastTeardown;
+            if (isMusic != null)
+            {
+                // Two seconds at most: past that (slow network) the video plays as usual.
+                bool music = await Task.WhenAny(isMusic, Task.Delay(2000)) == isMusic && isMusic.Result == true;
+                if (closing)
+                {
+                    return;
+                }
+                if (music)
+                {
+                    App.Replace(new MusicScreen(App, item, start));
+                    return;
+                }
+            }
             IntPtr created = await Task.Run(() => NativeCore.PlayerCreateYouTube(window, w, h, item.Id, height, codecs, start, audio));
             if (closing)
             {
@@ -920,6 +945,8 @@ namespace OmegaTube.Ui
 
         // Completes once every queued decoder step (teardowns) has run: await it before creating a player.
         internal static Task DecoderIdle => lastTeardown;
+
+        internal static void KeepAsVideo(string videoId) => keptAsVideo.Add(videoId);
 
         internal static void Release(IntPtr p)
         {

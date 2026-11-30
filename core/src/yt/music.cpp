@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <map>
+#include <mutex>
 
 #include <nlohmann/json.hpp>
 
@@ -32,13 +34,24 @@ json music_client() {
     return c;
 }
 
+// YouTube Music ties continuations (more home rows) to the visitor that got the first page: keep the one it hands
+// out and send it back with every request.
+std::mutex g_visitor_mutex;
+std::string g_visitor;
+
 bool music_post(const char* endpoint, json body, json& out, std::string& error) {
+    std::string visitor;
+    {
+        std::lock_guard<std::mutex> lock(g_visitor_mutex);
+        visitor = g_visitor;
+    }
     json c = music_client();
     json client = c.value("context", json::object());
     client["clientName"] = c.value("clientName", "");
     client["clientVersion"] = c.value("clientVersion", "");
     client["hl"] = cfg::language();
     client["gl"] = cfg::region();
+    if (!visitor.empty()) client["visitorData"] = visitor;
     body["context"] = {{"client", client}};
     net::Request req;
     req.method = "POST";
@@ -49,6 +62,7 @@ bool music_post(const char* endpoint, json body, json& out, std::string& error) 
                    {"X-YouTube-Client-Version", c.value("clientVersion", "")},
                    {"Origin", "https://music.youtube.com"},
                    {"Referer", "https://music.youtube.com/"}};
+    if (!visitor.empty()) req.headers.emplace_back("X-Goog-Visitor-Id", visitor);
     req.body = body.dump();
     net::Response res = net::fetch(req);
     if (!res.ok()) {
@@ -59,6 +73,11 @@ bool music_post(const char* endpoint, json body, json& out, std::string& error) 
     if (!out.is_object()) {
         error = std::string("music ") + endpoint + ": invalid json";
         return false;
+    }
+    const json& ctx = out.value("responseContext", json::object());
+    if (visitor.empty() && ctx.contains("visitorData") && ctx["visitorData"].is_string()) {
+        std::lock_guard<std::mutex> lock(g_visitor_mutex);
+        g_visitor = ctx["visitorData"].get<std::string>();
     }
     return true;
 }
@@ -265,7 +284,140 @@ bool lrclib_record(const json& r, Lyrics& out) {
     return !out.lines.empty();
 }
 
+// Largest thumbnail under j (musicThumbnailRenderer): album / playlist covers come square from googleusercontent,
+// which also crops them by URL: the 16:9 cards get the cover's middle band instead of a squashed square.
+std::string card_thumbnail(const json& j, const std::string& video_id) {
+    std::string url;
+    int best = -1;
+    if (const json* thumbs = find_key(j, "thumbnails"))
+        for (const json& t : *thumbs)
+            if (t.value("width", 0) > best) {
+                best = t.value("width", 0);
+                url = t.value("url", "");
+            }
+    if (url.find("googleusercontent.com") != std::string::npos || url.find("ggpht.com") != std::string::npos) {
+        size_t eq = url.rfind('=');
+        if (eq != std::string::npos) return url.substr(0, eq) + "=w640-h360-p-l90-rj";
+    }
+    if (!video_id.empty()) return "https://i.ytimg.com/vi/" + video_id + "/mqdefault.jpg";
+    return url;
+}
+
+// What an item plays: a video (watchEndpoint, maybe within a list) or a whole list (watchPlaylistEndpoint).
+void play_target(const json& item, FeedItem& out) {
+    const json* play = find_key(item, "playNavigationEndpoint");
+    const json& nav = member(item, "navigationEndpoint");
+    for (const json* e : {play, &nav}) {
+        if (!e || !e->is_object()) continue;
+        const json& watch = member(*e, "watchEndpoint");
+        if (watch.is_object()) {
+            out.video_id = watch.value("videoId", "");
+            if (out.playlist_id.empty()) out.playlist_id = watch.value("playlistId", "");
+            if (!out.video_id.empty()) return;
+        }
+        const json& list = member(*e, "watchPlaylistEndpoint");
+        if (list.is_object() && out.playlist_id.empty()) out.playlist_id = list.value("playlistId", "");
+    }
+    if (out.video_id.empty()) {
+        const json& data = member(item, "playlistItemData");
+        if (data.is_object()) out.video_id = data.value("videoId", "");
+    }
+}
+
+bool parse_music_item(const std::string& renderer, const json& v, FeedItem& item) {
+    play_target(v, item);
+    if (item.video_id.empty() && item.playlist_id.empty()) return false;  // artists, moods: nothing to play
+    if (renderer == "musicTwoRowItemRenderer") {
+        item.title = text_of(member(v, "title"));
+        item.channel = text_of(member(v, "subtitle"));
+        item.thumbnail = card_thumbnail(member(v, "thumbnailRenderer"), "");
+    } else {
+        const json& cols = member(v, "flexColumns");
+        std::vector<std::string> texts;
+        if (cols.is_array())
+            for (const json& c : cols) texts.push_back(text_of(member(member(c, "musicResponsiveListItemFlexColumnRenderer"), "text")));
+        if (!texts.empty()) item.title = texts[0];
+        if (texts.size() > 1) item.channel = texts[1];
+        item.thumbnail = card_thumbnail(member(v, "thumbnail"), "");
+    }
+    if (item.title.empty()) return false;
+    if (item.thumbnail.empty() && !item.video_id.empty())
+        item.thumbnail = "https://i.ytimg.com/vi/" + item.video_id + "/mqdefault.jpg";
+    // A song or video plays within its list; a list on its own is a playlist (the video player's playlist page
+    // needs no first video; the music player starts it from its first track).
+    item.kind = item.video_id.empty() ? "playlist" : "video";
+    item.music = true;
+    return true;
+}
+
+void collect_music_shelves(const json& j, Feed& out) {
+    if (j.is_object()) {
+        for (auto it = j.begin(); it != j.end(); ++it) {
+            const std::string& key = it.key();
+            if ((key == "musicCarouselShelfRenderer" || key == "musicImmersiveCarouselShelfRenderer") && it->is_object()) {
+                Shelf shelf;
+                if (const json* title = find_key(member(*it, "header"), "title")) shelf.title = text_of(*title);
+                const json& contents = member(*it, "contents");
+                if (contents.is_array())
+                    for (const json& c : contents)
+                        for (auto r = c.begin(); r != c.end(); ++r) {
+                            if (r.key() != "musicTwoRowItemRenderer" && r.key() != "musicResponsiveListItemRenderer") continue;
+                            FeedItem item;
+                            if (parse_music_item(r.key(), r.value(), item)) shelf.items.push_back(std::move(item));
+                        }
+                if (!shelf.items.empty()) out.shelves.push_back(std::move(shelf));
+            } else if (key == "nextContinuationData" && out.continuation.empty() && it->is_object()) {
+                out.continuation = it->value("continuation", "");
+            } else {
+                collect_music_shelves(*it, out);
+            }
+        }
+    } else if (j.is_array()) {
+        for (const json& e : j) collect_music_shelves(e, out);
+    }
+}
+
 }  // namespace
+
+bool music_home(const std::string& continuation, Feed& out, std::string& error) {
+    out = Feed{};
+    json body = continuation.empty() ? json{{"browseId", "FEmusic_home"}} : json{{"continuation", continuation}};
+    json r;
+    if (!music_post("browse", body, r, error)) return false;
+    collect_music_shelves(continuation.empty() ? r : r.value("continuationContents", json::object()), out);
+    OLOG("music: home%s -> %zu rows%s", continuation.empty() ? "" : " (more)", out.shelves.size(),
+         out.continuation.empty() ? "" : ", more to come");
+    return true;
+}
+
+bool music_video_type(const std::string& video_id, std::string& type, std::string& error) {
+    static std::mutex cache_mutex;
+    static std::map<std::string, std::string> cache;
+    {
+        std::lock_guard<std::mutex> lock(cache_mutex);
+        auto hit = cache.find(video_id);
+        if (hit != cache.end()) {
+            type = hit->second;
+            return true;
+        }
+    }
+    json r;
+    if (!music_post("next", {{"videoId", video_id}}, r, error)) return false;
+    type.clear();
+    std::vector<const json*> panels;
+    find_all(r, "playlistPanelVideoRenderer", panels);
+    for (const json* p : panels) {
+        if (p->value("videoId", "") != video_id) continue;
+        if (const json* t = find_key(member(*p, "navigationEndpoint"), "musicVideoType"))
+            if (t->is_string()) type = t->get<std::string>();
+        break;
+    }
+    std::lock_guard<std::mutex> lock(cache_mutex);
+    if (cache.size() > 500) cache.clear();
+    cache[video_id] = type;
+    OLOG("music: %s is %s", video_id.c_str(), type.empty() ? "unknown" : type.c_str());
+    return true;
+}
 
 std::vector<LyricLine> parse_lrc(const std::string& lrc) {
     std::vector<LyricLine> out;
@@ -300,9 +452,10 @@ std::vector<LyricLine> parse_lrc(const std::string& lrc) {
 bool music_queue(const std::string& video_id, const std::string& playlist_id, MusicQueue& out, std::string& error) {
     out = MusicQueue{};
     out.playlist_id = playlist_id.empty() ? "RDAMVM" + video_id : playlist_id;
+    json body = {{"playlistId", out.playlist_id}, {"isAudioOnly", true}};
+    if (!video_id.empty()) body["videoId"] = video_id;
     json r;
-    if (!music_post("next", {{"videoId", video_id}, {"playlistId", out.playlist_id}, {"isAudioOnly", true}}, r, error))
-        return false;
+    if (!music_post("next", body, r, error)) return false;
     // Lyrics tab: a browseEndpoint MPLYt...; unselectable when YouTube Music has no lyrics for the song.
     std::vector<const json*> tabs;
     find_all(r, "tabRenderer", tabs);
@@ -317,20 +470,20 @@ bool music_queue(const std::string& video_id, const std::string& playlist_id, Mu
     for (const json* p : panels) {
         MusicTrack t;
         if (!parse_panel_video(*p, t)) continue;
-        if (t.video_id == video_id && out.current.video_id.empty()) {
+        if (out.current.video_id.empty() && (t.video_id == video_id || video_id.empty())) {
             out.current = t;
             after_current = true;
-        } else if (after_current && t.video_id != video_id &&
+        } else if (after_current && t.video_id != out.current.video_id &&
                    std::none_of(out.tracks.begin(), out.tracks.end(),
                                 [&](const MusicTrack& x) { return x.video_id == t.video_id; })) {
             out.tracks.push_back(std::move(t));
         }
     }
     if (out.current.video_id.empty()) {
-        error = "music next: " + video_id + " not in the queue";
+        error = "music next: " + (video_id.empty() ? out.playlist_id : video_id) + " not in the queue";
         return false;
     }
-    OLOG("music: %s '%s' by '%s' (album '%s'), %zu next, lyrics %s", video_id.c_str(), out.current.title.c_str(),
+    OLOG("music: %s '%s' by '%s' (album '%s'), %zu next, lyrics %s", out.current.video_id.c_str(), out.current.title.c_str(),
          out.current.artist.c_str(), out.current.album.c_str(), out.tracks.size(),
          out.lyrics_id.empty() ? "none" : out.lyrics_id.c_str());
     return true;

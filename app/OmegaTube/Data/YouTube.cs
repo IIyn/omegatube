@@ -17,6 +17,7 @@ namespace OmegaTube.Data
         public string Kind = "video";   // video | playlist | mix
         public bool IsList => Kind == "playlist" || Kind == "mix";
         public bool Owned;   // the account's playlists section: created by the account (else saved from someone else)
+        public bool Music;   // a song / music video / album (YouTube Music, a music section): opens in the music player
     }
 
     // A song as YouTube Music describes it (artist and album rather than a video's channel).
@@ -423,6 +424,7 @@ namespace OmegaTube.Data
                     WatchedPercent = (int)Json.Num(o, "watched"),
                     PlaylistId = Json.Str(o, "playlistId"),
                     Kind = Json.Str(o, "kind", "video"),
+                    Music = Json.Bool(o, "music"),
                 });
             }
             return items;
@@ -460,6 +462,31 @@ namespace OmegaTube.Data
                 }
                 list.Sort((a, b) => a.StartMs.CompareTo(b.StartMs));
                 return list;
+            });
+        }
+
+        // YouTube Music's home: rows of songs, albums and playlists (items flagged Music); continuation = more rows.
+        public static Task<FeedPage> MusicHome(string continuation = "")
+        {
+            return Task.Run(() =>
+            {
+                FeedPage page = ToPage(Call(NativeCore.MusicHome(continuation ?? "")));
+                foreach (Shelf s in page.Shelves)
+                {
+                    s.Loader = c => Task.FromResult(new FeedPage());   // a row comes whole
+                }
+                return page;
+            });
+        }
+
+        // YouTube Music's verdict on a video: a song or an official music video (true), anything else (false);
+        // null when it could not be asked.
+        public static Task<bool?> IsMusic(string videoId)
+        {
+            return Task.Run(() =>
+            {
+                object root = Call(NativeCore.MusicType(videoId));
+                return Json.Str(root, "error", null) != null ? (bool?)null : Json.Bool(root, "music");
             });
         }
 

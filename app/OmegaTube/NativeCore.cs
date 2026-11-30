@@ -303,6 +303,7 @@ namespace OmegaTube
         private static CreatePreviewFn _playerCreatePreview;
         private static CreateYtAudioFn _playerCreateYouTubeAudio;
         private static Ip_bb _musicQueue;
+        private static Ip_b _musicHome, _musicType;
         private static Ip_bbbbbi _musicLyrics;
         private static I_b _previewPrefetch;
         private static DiagnoseFn _playerDiagnose;
@@ -335,6 +336,8 @@ namespace OmegaTube
             _playerCreatePreview = Fn<CreatePreviewFn>("omega_player_create_preview");
             _playerCreateYouTubeAudio = Fn<CreateYtAudioFn>("omega_player_create_youtube_audio");
             _musicQueue = Fn<Ip_bb>("omega_music_queue");
+            _musicHome = Fn<Ip_b>("omega_music_home");
+            _musicType = Fn<Ip_b>("omega_music_type");
             _musicLyrics = Fn<Ip_bbbbbi>("omega_music_lyrics");
             _previewPrefetch = Fn<I_b>("omega_preview_prefetch");
             _playerLastError = Fn<Ip_v>("omega_player_last_error");
@@ -444,6 +447,8 @@ namespace OmegaTube
         public static IntPtr AuthAccounts() => _authAccounts();
         public static IntPtr AuthSwitch(string id) => _authSwitch(Utf8z(id));
         public static IntPtr SbSegments(string videoId) => _sbSegments(Utf8z(videoId));
+        public static IntPtr MusicType(string videoId) => _musicType(Utf8z(videoId));
+        public static IntPtr MusicHome(string continuation) => _musicHome(Utf8z(continuation));
         public static IntPtr MusicQueue(string videoId, string playlistId) => _musicQueue(Utf8z(videoId), Utf8z(playlistId));
         public static IntPtr MusicLyrics(string videoId, string lyricsId, string title, string artist, string album, int durationS) =>
             _musicLyrics(Utf8z(videoId), Utf8z(lyricsId), Utf8z(title), Utf8z(artist), Utf8z(album), durationS);

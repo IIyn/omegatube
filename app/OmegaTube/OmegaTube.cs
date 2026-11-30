@@ -320,6 +320,11 @@ namespace OmegaTube
         // startMs >= 0: start there (e.g. where the home's video preview was); -1: the usual resume point.
         public void Play(VideoItem item, long startMs = -1)
         {
+            if (item.Music && Config.Player.MusicPlayer)
+            {
+                Push(new MusicScreen(this, item, startMs));   // songs and albums alike: the queue plays the list
+                return;
+            }
             if (item.Kind == "playlist")
             {
                 Push(new PlaylistScreen(this, item));
