@@ -282,6 +282,9 @@ namespace OmegaTube.Ui
                 return false;
             }
             signature = sig.ToString();
+            // The page of the interface now in use (another theme may have left its colour or tint).
+            tinted = false;
+            Root.BackgroundColor = Theme.Background;
             string currentKey = rail != null && current < sections.Count ? sections[current].Key : null;
             sections.Clear();
             sections.AddRange(next);
