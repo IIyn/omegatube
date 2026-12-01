@@ -40,6 +40,9 @@ struct Lyrics {
 // continuation = the previous Feed::continuation for the following rows.
 bool music_home(const std::string& continuation, Feed& out, std::string& error);
 
+// YouTube Music's new releases (WEB_REMIX browse FEmusic_new_releases, anonymous): albums & singles, music videos.
+bool music_new_releases(Feed& out, std::string& error);
+
 // WEB_REMIX "next" for video_id (empty: the list's first track) (playlist_id empty: the song's radio, RDAMVM<id>).
 bool music_queue(const std::string& video_id, const std::string& playlist_id, MusicQueue& out, std::string& error);
 

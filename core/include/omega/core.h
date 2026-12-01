@@ -175,7 +175,8 @@ OMEGA_API char* omega_yt_captions(const char* url, const char* translate_to);
 // YouTube Music (WEB_REMIX). The "up next" queue of a video: playlist_id NULL/empty = the song's radio.
 // {"track":{...},"tracks":[{...}, ...] (after it),"playlistId","lyricsId" (empty: YouTube Music has no lyrics)} or
 // {"error"}; a track is {"id","title","artist","album","year","thumbnail","square" (album cover),"duration" (s)}.
-// YouTube Music's home (anonymous): {"shelves":[{"title","items":[...]}],"continuation"} with the feed item keys,
+// YouTube Music page, in pages: the signed-in account's music rows (TV client), then YouTube Music's new releases, then
+// its anonymous home's rows: {"shelves":[{"title","items":[...]}],"continuation"} with the feed item keys,
 // plus "music": true. Songs and videos have "id"; albums and playlists "playlistId" (kind "playlist", "id" may be
 // empty: the music player starts the list from its first track). continuation: the previous page's, for more rows.
 OMEGA_API char* omega_music_home(const char* continuation);

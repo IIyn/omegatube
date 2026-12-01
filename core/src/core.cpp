@@ -897,10 +897,52 @@ nlohmann::json music_track_json(const omega::yt::MusicTrack& t) {
 
 }  // namespace
 
+// YouTube Music page, in pages: the signed-in account's music rows (TV client "FEtopics_music": listen again, mixes
+// and artists for you...), then YouTube Music's new releases, then its anonymous home (generic playlists) last.
+// The continuation names the stage: "tv:<token>", "new:", "ytm:<token>" ("" starts over).
 char* omega_music_home(const char* continuation) {
+    std::string next = continuation ? continuation : "";
+    if (next.empty()) {
+        omega::yt::Auth& auth = omega::yt::shared_auth();
+        next = auth.signed_in() ? "tv:" : "new:";
+    }
     omega::yt::Feed feed;
-    std::string error;
-    if (!omega::yt::music_home(continuation ? continuation : "", feed, error)) return to_c_json({{"error", error}});
+    // A stage without rows (failed, or nothing for this account) hands over to the next one.
+    while (feed.shelves.empty() && !next.empty()) {
+        std::string stage = next.substr(0, next.find(':') + 1), token = next.substr(stage.size());
+        next.clear();
+        omega::yt::Feed page;
+        std::string err;
+        if (stage == "tv:") {
+            std::string access = omega::yt::shared_auth().access_token(err);
+            bool ok = !access.empty() &&
+                      omega::yt::shared_client().browse("FEtopics_music", token, access, page, err);
+            if (!ok) OLOG("music: account rows: %s", err.empty() ? "signed out" : err.c_str());
+            // Everything opens in the music player (the account's own mixes, "Mixed for you", unknown to anonymous
+            // YouTube Music, play from the signed-in list there).
+            std::vector<omega::yt::Shelf> rows;
+            for (auto& sh : page.shelves) {
+                for (auto& it : sh.items) it.music = true;
+                if (sh.title.empty() && !rows.empty()) {   // the TV splits long rows: the rest comes untitled
+                    for (auto& it : sh.items) rows.back().items.push_back(std::move(it));
+                } else {
+                    rows.push_back(std::move(sh));
+                }
+            }
+            page.shelves = std::move(rows);
+            next = ok && !page.continuation.empty() ? "tv:" + page.continuation : "new:";
+        } else if (stage == "new:") {
+            if (!omega::yt::music_new_releases(page, err)) OLOG("music: new releases: %s", err.c_str());
+            next = "ytm:";
+        } else if (stage == "ytm:") {
+            if (!omega::yt::music_home(token, page, err)) {
+                if (feed.shelves.empty()) return to_c_json({{"error", err}});
+            }
+            next = page.continuation.empty() ? "" : "ytm:" + page.continuation;
+        }
+        feed.shelves = std::move(page.shelves);
+    }
+    feed.continuation = next;
     return to_c_json(feed_json(feed));
 }
 

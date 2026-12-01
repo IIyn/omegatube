@@ -252,8 +252,10 @@ namespace OmegaTube.Ui
                 },
                 new Section
                 {
-                    // YouTube Music's home (no account needed): rows of songs, albums and playlists.
+                    // The account's music rows (signed in), YouTube Music's new releases, then its home's playlists (no
+                    // account needed for those two).
                     Key = "music", Title = T("YouTube Music"), Icon = "music", CacheKey = "music-home", Shelves = true,
+                    RefreshOnOpen = true,
                     Loader = c => YouTube.MusicHome(c),
                     EmptyText = T("YouTube Music is unavailable for now."),
                 },

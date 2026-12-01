@@ -414,6 +414,16 @@ bool music_home(const std::string& continuation, Feed& out, std::string& error) 
     return true;
 }
 
+bool music_new_releases(Feed& out, std::string& error) {
+    out = Feed{};
+    json r;
+    if (!music_post("browse", {{"browseId", "FEmusic_new_releases"}}, r, error)) return false;
+    collect_music_shelves(r, out);
+    out.continuation.clear();   // a single page
+    OLOG("music: new releases -> %zu rows", out.shelves.size());
+    return true;
+}
+
 bool music_video_type(const std::string& video_id, std::string& type, std::string& error) {
     static std::mutex cache_mutex;
     static std::map<std::string, std::string> cache;
