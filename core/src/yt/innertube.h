@@ -43,6 +43,7 @@ struct FeedItem {
     std::string kind = "video";  // "video" | "playlist" | "mix"
     bool is_live = false;
     int watched_percent = 0;  // account's progress as YouTube reports it (signed-in feeds)
+    bool music = false;       // from YouTube Music: the app opens it in its music player
 };
 
 // A titled row of the TV home ("Recommandations", "Jeux vidéo"...); continuation = more items of that row.

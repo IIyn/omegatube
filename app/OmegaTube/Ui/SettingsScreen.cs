@@ -311,6 +311,10 @@ namespace OmegaTube.Ui
         {
             l.Add(Toggle(T("Autoplay"), T("Plays the suggested video when the current one ends"),
                          () => P.Autoplay, v => P.Autoplay = v));
+            l.Add(Toggle(T("Music player"), T("Songs and albums open in the music player (audio only, with lyrics)"),
+                         () => P.MusicPlayer, v => P.MusicPlayer = v));
+            l.Add(Toggle(T("Detect music"), T("Other songs and music videos open in the music player too (needs Music player)"),
+                         () => P.MusicDetect, v => P.MusicDetect = v));
             l.Add(Choice(T("Skip with ◀ ▶"), T("Fast forward / rewind with the remote"),
                          () => $"{P.SeekStepSeconds} s", d => P.SeekStepSeconds = Cycle(SeekSteps, P.SeekStepSeconds, d)));
             l.Add(Choice(T("Hide controls after"), T("Delay before the playback bar disappears"),

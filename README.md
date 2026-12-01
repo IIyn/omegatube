@@ -39,6 +39,7 @@
 - **Subtitles**: auto-translated captions, adjustable size and background.
 - **Audio tracks** for multi-language videos, playback speed and loop.
 - **Dislike counts**, from [Return YouTube Dislike](https://returnyoutubedislike.com).
+- **Music player with lyrics**: a YouTube Music entry in the menu (no account needed); songs, albums and the menu's music sections open straight in the music player (can be turned off in Settings → Player), and any video can switch to it ("Music & lyrics" button). Audio only, with the song's cover, artist and album from YouTube Music, an endless queue (the playlist, or the song's radio) and on-screen lyrics, line by line in time with the song when available (YouTube Music, or [LRCLIB](https://lrclib.net), which receives the song's title and artist).
 - **A remote-friendly interface** that follows SmartTube's layout, with a customisable side menu.
 - **Interface plugins** (Settings → Interface): new looks for the app, made by the community and installed by address or from the [official list](https://iiyn.github.io/omegatube/plugins/). A plugin is data only (JSON and images): it cannot see your accounts or reach the network. Examples: [Glorious](https://github.com/saalmaan/glorious-omegatube-plugin), an immersive home where the focused video fills the screen, and [Catppuccin Latte](https://github.com/IIyn/catppuccin-latte-omegatube-plugin), a light theme that documents every key. Format: [docs/plugins.md](docs/plugins.md).
 - **Languages**: English, French, Spanish.
@@ -322,6 +323,6 @@ The CI package keeps the SDK's test signature: every user signs it for their own
 
 OmegaTube is free software under the [GNU GPL v3](LICENSE).
 
-It stands on the shoulders of [SmartTube](https://github.com/yuliskov/SmartTube) (interface and icons), [ytps5-sponsorblock](https://github.com/animatian112/ytps5-sponsorblock) (sign-in, InnerTube and watch history approach), [SponsorBlock](https://sponsor.ajay.app), [Return YouTube Dislike](https://returnyoutubedislike.com), [yt-dlp](https://github.com/yt-dlp/yt-dlp)'s EJS solver and other libraries. The full list and their licenses are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+It stands on the shoulders of [SmartTube](https://github.com/yuliskov/SmartTube) (interface and icons), [ytps5-sponsorblock](https://github.com/animatian112/ytps5-sponsorblock) (sign-in, InnerTube and watch history approach), [SponsorBlock](https://sponsor.ajay.app), [Return YouTube Dislike](https://returnyoutubedislike.com), [LRCLIB](https://lrclib.net), [yt-dlp](https://github.com/yt-dlp/yt-dlp)'s EJS solver and other libraries. The full list and their licenses are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 YouTube is a trademark of Google LLC. OmegaTube is an independent project, not affiliated with Google, YouTube or Samsung.

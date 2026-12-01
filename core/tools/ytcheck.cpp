@@ -35,6 +35,7 @@
 #include "yt/sponsorblock.h"
 #include "yt/innertube.h"
 #include "yt/js_solver.h"
+#include "yt/music.h"
 
 using Clock = std::chrono::steady_clock;
 
@@ -284,6 +285,69 @@ int main(int argc, char** argv) {
                    cues[i].text.c_str());
         printf("%zu cues\n", cues.size());
         return cues.empty() ? 1 : 0;
+    }
+    if (argc >= 3 && strcmp(argv[1], "--music-type") == 0) {
+        // --music-type <id>...: YouTube Music's kind of each video (ATV song, OMV clip, UGC other).
+        for (int i = 2; i < argc; ++i) {
+            std::string type, error;
+            if (omega::yt::music_video_type(argv[i], type, error)) printf("%s %s\n", argv[i], type.empty() ? "-" : type.c_str());
+            else printf("%s error: %s\n", argv[i], error.c_str());
+        }
+        return 0;
+    }
+    if (argc >= 2 && strcmp(argv[1], "--music-home") == 0) {
+        // --music-home [pages]: YouTube Music's home rows (and the following pages).
+        int pages = argc > 2 ? atoi(argv[2]) : 2;
+        std::string cont, error;
+        for (int page = 0; page < pages; ++page) {
+            omega::yt::Feed feed;
+            if (!omega::yt::music_home(cont, feed, error)) {
+                printf("music home failed: %s\n", error.c_str());
+                return 1;
+            }
+            for (const auto& sh : feed.shelves) {
+                printf("== %s (%zu)\n", sh.title.c_str(), sh.items.size());
+                for (size_t i = 0; i < sh.items.size() && i < 3; ++i)
+                    printf("   %-8s id=%-11s list=%-34s '%s' / '%s'\n   %s\n", sh.items[i].kind.c_str(),
+                           sh.items[i].video_id.c_str(), sh.items[i].playlist_id.c_str(), sh.items[i].title.c_str(),
+                           sh.items[i].channel.c_str(), sh.items[i].thumbnail.c_str());
+            }
+            cont = feed.continuation;
+            if (cont.empty()) break;
+        }
+        return 0;
+    }
+    if (argc >= 3 && strcmp(argv[1], "--lyrics") == 0) {
+        // --lyrics <videoId> [playlistId]: YouTube Music queue + lyrics (each source, then the app's pick).
+        omega::yt::MusicQueue q;
+        std::string error;
+        if (!omega::yt::music_queue(argv[2], argc > 3 ? argv[3] : "", q, error)) {
+            printf("music queue failed: %s\n", error.c_str());
+            return 1;
+        }
+        const auto& c = q.current;
+        printf("track '%s' by '%s' album '%s' %s %llds%s\n  %s\nlist %s, lyrics id '%s'\n", c.title.c_str(),
+               c.artist.c_str(), c.album.c_str(), c.year.c_str(), static_cast<long long>(c.duration_s),
+               c.square ? " (square cover)" : "", c.thumbnail.c_str(), q.playlist_id.c_str(), q.lyrics_id.c_str());
+        for (size_t i = 0; i < q.tracks.size() && i < 8; ++i)
+            printf("  next %s '%s' - '%s' %llds\n", q.tracks[i].video_id.c_str(), q.tracks[i].title.c_str(),
+                   q.tracks[i].artist.c_str(), static_cast<long long>(q.tracks[i].duration_s));
+        printf("%zu tracks in the queue\n", q.tracks.size());
+        auto show = [](const char* what, bool ok, const omega::yt::Lyrics& l, const std::string& err) {
+            printf("%s: %s, %zu lines, %s, source '%s'%s%s\n", what, ok ? "found" : "none", l.lines.size(),
+                   l.synced ? "synced" : "plain", l.source.c_str(), err.empty() ? "" : ", error: ", err.c_str());
+            for (size_t i = 0; i < l.lines.size() && i < 6; ++i)
+                printf("  %8lld  %s\n", static_cast<long long>(l.lines[i].start_ms), l.lines[i].text.c_str());
+        };
+        omega::yt::Lyrics l;
+        error.clear();
+        show("youtube music", omega::yt::youtube_music_lyrics(q.lyrics_id, l, error), l, error);
+        error.clear();
+        show("lrclib", omega::yt::lrclib_lyrics(q.current, l, error), l, error);
+        error.clear();
+        bool ok = omega::yt::fetch_lyrics(q, l, error);
+        show("picked", ok, l, error);
+        return ok ? 0 : 1;
     }
     if (argc >= 3 && strcmp(argv[1], "--details") == 0) {
         omega::yt::Auth& auth = omega::yt::shared_auth();

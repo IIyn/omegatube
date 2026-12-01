@@ -39,6 +39,12 @@ namespace OmegaTube.Config
         // Video codec preference for the core ("avc1" H.264, "vp9", "av01" AV1). Above 1080p YouTube has no H.264.
         public string Codecs = "avc1,vp9";
         public bool Autoplay = true;        // at the end of a video, play the first suggestion (after a countdown)
+        // Songs, albums and music playlists (YouTube Music entry, music sections) open in the music player (audio
+        // only, lyrics) instead of the video player.
+        public bool MusicPlayer = true;
+        // Any other video YouTube Music knows as a song or an official music video opens in the music player too
+        // (asked when the video starts).
+        public bool MusicDetect = true;
         // Subtitles: language turned on automatically ("" off). Choosing a track in the player updates it.
         public string CaptionLang = "";
         public bool CaptionTranslate = true;   // no track in that language: machine-translate one
@@ -273,6 +279,8 @@ namespace OmegaTube.Config
                 Player.MaxHeight = (int)Json.Num(p, "maxHeight", Player.MaxHeight);
                 Player.Codecs = Json.Str(p, "codecs", Player.Codecs);
                 Player.Autoplay = Json.Bool(p, "autoplay", Player.Autoplay);
+                Player.MusicPlayer = Json.Bool(p, "musicPlayer", Player.MusicPlayer);
+                Player.MusicDetect = Json.Bool(p, "musicDetect", Player.MusicDetect);
                 Player.CaptionLang = Json.Str(p, "captionLang", Player.CaptionLang);
                 Player.CaptionTranslate = Json.Bool(p, "captionTranslate", Player.CaptionTranslate);
                 Player.CaptionSize = Math.Max(0, Math.Min(PlayerOptions.CaptionSizes.Length - 1,
@@ -318,6 +326,8 @@ namespace OmegaTube.Config
                     ["maxHeight"] = Player.MaxHeight,
                     ["codecs"] = Player.Codecs,
                     ["autoplay"] = Player.Autoplay,
+                    ["musicPlayer"] = Player.MusicPlayer,
+                    ["musicDetect"] = Player.MusicDetect,
                     ["captionLang"] = Player.CaptionLang,
                     ["captionTranslate"] = Player.CaptionTranslate,
                     ["captionSize"] = Player.CaptionSize,

@@ -263,7 +263,7 @@ views, age); a plugin never sees ids or URLs.
   `openOpacity` (entries other than the current one, folded / open), `underlineColor`. The focused entry's pill is
   the theme's `pillLit` surface.
 - Icons: `icons` replaces an entry's icon by key (package images only; keys: `home`, `search`, `subscriptions`,
-  `history`, `playlist_play` (Playlists), `set_account`, `settings`, and the section icons `music`, `gaming`,
+  `history`, `playlist_play` (Playlists), `set_account`, `settings`, and the section icons `music` (also YouTube Music), `gaming`,
   `trending`, `news`, `sports`, `live`, `kids`); otherwise `iconSuffix` picks a variant of the app's icon when it
   exists; otherwise the app's icon.
 - Ranges: `width` 60–300, `openWidth` up to 700, `shift` 0–100, `fadeTail` 0–600, opacities 0–1.

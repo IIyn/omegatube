@@ -30,9 +30,12 @@ namespace OmegaTube.Ui
         // Kept across videos for the session, like YouTube.
         private static double sessionSpeed = 1.0;
         private static string loopVideoId;   // loop survives the player restart that replays the video
+        // Videos the user chose to watch rather than hear (music player's Video button): never sent back to it.
+        private static readonly HashSet<string> keptAsVideo = new HashSet<string>();
+        private bool musicChecked;
 
         private enum Focus { Hidden, Actions, Timeline, Buttons, Suggestions, Section, Panel, UpNext }
-        private enum Social { Channel, Subscribe, Like, Dislike, Save }
+        private enum Social { Channel, Subscribe, Like, Dislike, Save, Music }
 
         // A pill of the actions row: icon or avatar, then text; sized from its text.
         private class Chip
@@ -232,6 +235,7 @@ namespace OmegaTube.Ui
             AddChip(Social.Like, "thumb_up", T("Like")).View.Hide();
             AddChip(Social.Dislike, "thumb_down", T("Dislike")).View.Hide();
             AddChip(Social.Save, "playlist_add", T("Save"));   // "Save to...": Watch later, a playlist, a new one
+            AddChip(Social.Music, "lyrics", T("Music & lyrics"));   // the same video in the music player (audio only)
             LayoutChips();
             section = new WatchSection(item.Id, Root) { Position = new Position(40 + Theme.FocusMargin, SectionY) };
             section.Toast = text => Toast(text);
@@ -443,7 +447,29 @@ namespace OmegaTube.Ui
             string codecs = App.Config.Player.Codecs;
             string audio = audioTrack;
             ShowLoading(T("Loading…"), opaque: true);
+            // A song or a music clip: the music player instead (asked while the previous player is torn down).
+            Task<bool?> isMusic = null;
+            if (!musicChecked && !item.Live && App.Config.Player.MusicPlayer && App.Config.Player.MusicDetect
+                && !keptAsVideo.Contains(item.Id))
+            {
+                isMusic = YouTube.IsMusic(item.Id);
+            }
+            musicChecked = true;   // once: restarts (quality, audio track) stay here
             await lastTeardown;
+            if (isMusic != null)
+            {
+                // Two seconds at most: past that (slow network) the video plays as usual.
+                bool music = await Task.WhenAny(isMusic, Task.Delay(2000)) == isMusic && isMusic.Result == true;
+                if (closing)
+                {
+                    return;
+                }
+                if (music)
+                {
+                    App.Replace(new MusicScreen(App, item, start));
+                    return;
+                }
+            }
             IntPtr created = await Task.Run(() => NativeCore.PlayerCreateYouTube(window, w, h, item.Id, height, codecs, start, audio));
             if (closing)
             {
@@ -517,7 +543,7 @@ namespace OmegaTube.Ui
             stateLabel.Text = string.Join("\n\n", lines);
         }
 
-        private static (string Title, string Hint) ErrorTexts(PlayError e)
+        internal static (string Title, string Hint) ErrorTexts(PlayError e)
         {
             switch (e.Kind)
             {
@@ -746,6 +772,16 @@ namespace OmegaTube.Ui
                 App.SaveToPlaylist(item, Toast);   // (signed out: it says so)
                 return;
             }
+            if (c.Kind == Social.Music)
+            {
+                if (live)
+                {
+                    Toast(T("Not available for a live"));
+                    return;
+                }
+                App.Replace(new MusicScreen(App, item, player != IntPtr.Zero ? stats.PositionMs : -1));
+                return;
+            }
             if (!signedIn)
             {
                 Toast(c.Kind == Social.Subscribe ? T("Sign in (Account menu) to subscribe") : T("Sign in (Account menu) to rate videos"));
@@ -906,6 +942,11 @@ namespace OmegaTube.Ui
                 LocalStore.SavePosition(item.Id, stats.Eos != 0 ? stats.DurationMs : stats.PositionMs, stats.DurationMs);
             }
         }
+
+        // Completes once every queued decoder step (teardowns) has run: await it before creating a player.
+        internal static Task DecoderIdle => lastTeardown;
+
+        internal static void KeepAsVideo(string videoId) => keptAsVideo.Add(videoId);
 
         internal static void Release(IntPtr p)
         {
@@ -2272,7 +2313,7 @@ namespace OmegaTube.Ui
                  : n >= 1_000 ? T("{0}K", Short(n / 1e3)) : n.ToString();
         }
 
-        private static string Format(long ms)
+        internal static string Format(long ms)
         {
             var t = TimeSpan.FromMilliseconds(Math.Max(0, ms));
             return t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss") : t.ToString(@"m\:ss");

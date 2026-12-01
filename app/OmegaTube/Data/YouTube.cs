@@ -17,6 +17,45 @@ namespace OmegaTube.Data
         public string Kind = "video";   // video | playlist | mix
         public bool IsList => Kind == "playlist" || Kind == "mix";
         public bool Owned;   // the account's playlists section: created by the account (else saved from someone else)
+        public bool Music;   // a song / music video / album (YouTube Music, a music section): opens in the music player
+    }
+
+    // A song as YouTube Music describes it (artist and album rather than a video's channel).
+    public class MusicTrack
+    {
+        public string Id = "", Title = "", Artist = "", Album = "", Year = "", Thumbnail = "";
+        public bool Square;        // album cover (else a 16:9 video thumbnail)
+        public long DurationS;
+
+        public VideoItem ToItem(string playlistId = "") => new VideoItem
+        {
+            Id = Id, Title = Title, Channel = Artist, Duration = "", Views = "", Published = "",
+            Thumbnail = "https://i.ytimg.com/vi/" + Id + "/mqdefault.jpg", PlaylistId = playlistId ?? "",
+        };
+    }
+
+    // YouTube Music's "up next" for a video: the track, the ones after it, and where its lyrics are.
+    public class MusicQueue
+    {
+        public MusicTrack Track;
+        public List<MusicTrack> Tracks = new List<MusicTrack>();
+        public string PlaylistId = "", LyricsId = "";
+        public string Error;   // null on success
+    }
+
+    public class LyricLine
+    {
+        public long StartMs = -1;   // -1: plain lyrics
+        public string Text = "";
+    }
+
+    public class Lyrics
+    {
+        public List<LyricLine> Lines = new List<LyricLine>();
+        public bool Synced;
+        public string Source = "";
+        public bool None;      // no source has lyrics for this song
+        public string Error;   // null on success / none
     }
 
     // An animated preview decoded by the core into one sprite-sheet image: Frames cells of a Cols x Rows grid
@@ -385,6 +424,7 @@ namespace OmegaTube.Data
                     WatchedPercent = (int)Json.Num(o, "watched"),
                     PlaylistId = Json.Str(o, "playlistId"),
                     Kind = Json.Str(o, "kind", "video"),
+                    Music = Json.Bool(o, "music"),
                 });
             }
             return items;
@@ -424,6 +464,77 @@ namespace OmegaTube.Data
                 return list;
             });
         }
+
+        // YouTube Music's home: rows of songs, albums and playlists (items flagged Music); continuation = more rows.
+        public static Task<FeedPage> MusicHome(string continuation = "")
+        {
+            return Task.Run(() =>
+            {
+                FeedPage page = ToPage(Call(NativeCore.MusicHome(continuation ?? "")));
+                foreach (Shelf s in page.Shelves)
+                {
+                    s.Loader = c => Task.FromResult(new FeedPage());   // a row comes whole
+                }
+                return page;
+            });
+        }
+
+        // YouTube Music's verdict on a video: a song or an official music video (true), anything else (false);
+        // null when it could not be asked.
+        public static Task<bool?> IsMusic(string videoId)
+        {
+            return Task.Run(() =>
+            {
+                object root = Call(NativeCore.MusicType(videoId));
+                return Json.Str(root, "error", null) != null ? (bool?)null : Json.Bool(root, "music");
+            });
+        }
+
+        public static Task<MusicQueue> MusicQueue(string videoId, string playlistId = "")
+        {
+            return Task.Run(() =>
+            {
+                object root = Call(NativeCore.MusicQueue(videoId, playlistId ?? ""));
+                var q = new MusicQueue { Error = Json.Str(root, "error", null) };
+                if (q.Error != null)
+                {
+                    return q;
+                }
+                q.Track = ToTrack(Json.Obj(root, "track"));
+                foreach (object o in Json.Arr(root, "tracks") ?? new List<object>())
+                {
+                    q.Tracks.Add(ToTrack(o));
+                }
+                q.PlaylistId = Json.Str(root, "playlistId");
+                q.LyricsId = Json.Str(root, "lyricsId");
+                return q;
+            });
+        }
+
+        public static Task<Lyrics> Lyrics(MusicTrack track, string lyricsId)
+        {
+            return Task.Run(() =>
+            {
+                object root = Call(NativeCore.MusicLyrics(track.Id, lyricsId ?? "", track.Title, track.Artist, track.Album, (int)track.DurationS));
+                var l = new Lyrics
+                {
+                    Error = Json.Str(root, "error", null), None = Json.Bool(root, "none"),
+                    Synced = Json.Bool(root, "synced"), Source = Json.Str(root, "source"),
+                };
+                foreach (object o in Json.Arr(root, "lines") ?? new List<object>())
+                {
+                    l.Lines.Add(new LyricLine { StartMs = (long)Json.Num(o, "t", -1), Text = Json.Str(o, "text") });
+                }
+                return l;
+            });
+        }
+
+        private static MusicTrack ToTrack(object o) => new MusicTrack
+        {
+            Id = Json.Str(o, "id"), Title = Json.Str(o, "title"), Artist = Json.Str(o, "artist"), Album = Json.Str(o, "album"),
+            Year = Json.Str(o, "year"), Thumbnail = Json.Str(o, "thumbnail"), Square = Json.Bool(o, "square"),
+            DurationS = (long)Json.Num(o, "duration"),
+        };
 
         public static bool SignedIn() => Json.Bool(Call(NativeCore.AuthStatus()), "signedIn");
 

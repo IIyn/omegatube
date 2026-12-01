@@ -177,8 +177,44 @@ void parse_playlist_video(const json& v, Feed& out) {
 // metadata.tileMetadataRenderer, thumbnail and duration in header.tileHeaderRenderer.
 void parse_tile(const json& t, Feed& out) {
     const json& cmd = t.value("onSelectCommand", json::object());
-    if (!cmd.contains("watchEndpoint")) return;  // Shorts (reelWatchEndpoint), channels
     FeedItem item;
+    if (!cmd.contains("watchEndpoint")) {
+        // YouTube Music lists (the account's music page: albums, charts, playlists) open their page, with no
+        // first video: kept as music playlists, which the music player starts from the list.
+        const json& browse = cmd.value("browseEndpoint", json::object());
+        std::string id = browse.value("browseId", "");
+        const json* page_type = find_key(browse, "pageType");
+        if (t.value("contentType", "") != "TILE_CONTENT_TYPE_PLAYLIST" || id.rfind("VL", 0) != 0 || !page_type ||
+            !page_type->is_string() || page_type->get<std::string>().rfind("MUSIC_PAGE_TYPE_", 0) != 0)
+            return;  // Shorts (reelWatchEndpoint), channels
+        item.playlist_id = id.substr(2);
+        item.kind = "playlist";
+        item.music = true;
+        const json& meta = t.value("metadata", json::object()).value("tileMetadataRenderer", json::object());
+        item.title = text_of(meta.value("title", json::object()));
+        if (item.title.empty() || already_listed(out, item)) return;
+        for (const json& line : meta.value("lines", json::array()))
+            for (const json& li : line.value("lineRenderer", json::object()).value("items", json::array())) {
+                std::string text = text_of(li.value("lineItemRenderer", json::object()).value("text", json::object()));
+                if (item.channel.empty() && !text.empty() && text != "\xE2\x80\xA2" && text != " \xE2\x80\xA2 ")
+                    item.channel = text;
+            }
+        int best = -1;
+        if (const json* thumbs = find_key(t.value("header", json::object()), "thumbnails"))
+            if (thumbs->is_array())
+                for (const json& th : *thumbs)
+                    if (th.value("width", 0) > best) {
+                        best = th.value("width", 0);
+                        item.thumbnail = th.value("url", "");
+                    }
+        // Square covers (googleusercontent) are cropped by URL to the cards' 16:9: their middle band.
+        size_t eq = item.thumbnail.rfind('=');
+        if (eq != std::string::npos && (item.thumbnail.find("googleusercontent.com") != std::string::npos ||
+                                        item.thumbnail.find("ggpht.com") != std::string::npos))
+            item.thumbnail = item.thumbnail.substr(0, eq) + "=w640-h360-p-l90-rj";
+        out.items.push_back(std::move(item));
+        return;
+    }
     item.video_id = cmd["watchEndpoint"].value("videoId", "");
     if (item.video_id.empty()) return;
     if (t.value("contentType", "") == "TILE_CONTENT_TYPE_PLAYLIST") {
@@ -1479,8 +1515,8 @@ bool Client::browse(const std::string& browse_id, const std::string& continuatio
         return false;
     }
     out = Feed{};
-    if (browse_id == "FEwhat_to_watch") {
-        // Home: rows by topic (next pages bring more rows).
+    if (browse_id == "FEwhat_to_watch" || browse_id == "FEtopics_music") {
+        // Home, and the account's music page: rows by topic (next pages bring more rows).
         collect_shelves(r, out);
     } else {
         // Subscriptions "Tous" tab: a titled "most relevant" shelf, then untitled shelves in date order.

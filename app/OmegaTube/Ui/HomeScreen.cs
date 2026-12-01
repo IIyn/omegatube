@@ -252,6 +252,15 @@ namespace OmegaTube.Ui
                 },
                 new Section
                 {
+                    // The account's music rows (signed in), YouTube Music's new releases, then its home's playlists (no
+                    // account needed for those two).
+                    Key = "music", Title = T("YouTube Music"), Icon = "music", CacheKey = "music-home", Shelves = true,
+                    RefreshOnOpen = true,
+                    Loader = c => YouTube.MusicHome(c),
+                    EmptyText = T("YouTube Music is unavailable for now."),
+                },
+                new Section
+                {
                     // Rows: Watch later's videos, the account's playlists, the saved ones. Not cached: a cached row
                     // would keep the generic row loader instead of Watch later's own one.
                     Key = "playlists", Title = T("Playlists"), Icon = "playlist_play", Shelves = true, RefreshOnOpen = true,
@@ -266,10 +275,11 @@ namespace OmegaTube.Ui
                     continue;
                 }
                 string query = row.Query;
+                bool music = row.Icon == "music";   // a music section: its videos open in the music player
                 list.Add(new Section
                 {
                     Key = "search:" + query, Title = row.Title, Icon = row.Icon, CacheKey = "search:" + query,
-                    Loader = c => YouTube.Search(query, c),
+                    Loader = music ? (Func<string, Task<FeedPage>>)(c => MusicSearch(query, c)) : c => YouTube.Search(query, c),
                 });
             }
             list.Add(new Section { Key = "account", Title = T("Account"), Icon = "set_account", Embed = () => new AccountScreen(App) });
@@ -315,6 +325,16 @@ namespace OmegaTube.Ui
         }
 
         private static Task<FeedPage> NoMore(string continuation) => Task.FromResult(new FeedPage());
+
+        private static async Task<FeedPage> MusicSearch(string query, string continuation)
+        {
+            FeedPage page = await YouTube.Search(query, continuation);
+            foreach (VideoItem v in page.Items)
+            {
+                v.Music = !v.Live;   // a live (radio stream) stays in the video player
+            }
+            return page;
+        }
 
         // A video was saved to / removed from a playlist: the Playlists entry reloads when next on display.
         public void InvalidatePlaylists()
