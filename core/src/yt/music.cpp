@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include <map>
 #include <mutex>
 
@@ -38,6 +39,8 @@ json music_client() {
 // out and send it back with every request.
 std::mutex g_visitor_mutex;
 std::string g_visitor;
+// Interface language override for this thread's requests (english_track), empty: the user's.
+thread_local std::string t_language;
 
 bool music_post(const char* endpoint, json body, json& out, std::string& error) {
     std::string visitor;
@@ -49,7 +52,7 @@ bool music_post(const char* endpoint, json body, json& out, std::string& error) 
     json client = c.value("context", json::object());
     client["clientName"] = c.value("clientName", "");
     client["clientVersion"] = c.value("clientVersion", "");
-    client["hl"] = cfg::language();
+    client["hl"] = t_language.empty() ? cfg::language() : t_language;
     client["gl"] = cfg::region();
     if (!visitor.empty()) client["visitorData"] = visitor;
     body["context"] = {{"client", client}};
@@ -215,22 +218,40 @@ std::string lower(std::string s) {
     return s;
 }
 
-// "Song (Official Video) [4K]" -> "Song": music video titles carry decorations LRCLIB's track names don't have.
+// Cuts title at the first of the markers (case-insensitive, matched after a space), trimming the spaces left.
+std::string cut_at(std::string title, std::initializer_list<const char*> markers) {
+    std::string low = lower(title);
+    size_t cut = std::string::npos;
+    for (const char* m : markers) {
+        size_t at = low.find(m);
+        if (at != std::string::npos && at > 0 && at < cut) cut = at;
+    }
+    if (cut != std::string::npos) title = title.substr(0, cut);
+    while (!title.empty() && (title.back() == ' ' || title.back() == '-')) title.pop_back();
+    return title;
+}
+
+// "Song (Official Audio) (feat. X & Y) [4K]" -> "Song": music video titles carry decorations and credits LRCLIB's
+// track names don't have, in the interface's language ("(avec X et Y)", "(con X)"...). Every trailing group goes (a
+// different version, "(Live)", "(Remix)", is told apart by duration afterwards), then unbracketed credits.
 std::string clean_title(std::string title) {
     for (;;) {
-        size_t open = title.find_last_of("([");
-        if (open == std::string::npos || open == 0) break;
-        std::string inner = lower(title.substr(open));
-        static const char* noise[] = {"official", "video", "lyric", "audio", "clip", "visualizer", "remaster",
-                                      "hd", "4k", "live", "explicit", "prod"};
-        bool drop = false;
-        for (const char* n : noise)
-            if (inner.find(n) != std::string::npos) drop = true;
-        if (!drop) break;
-        title = title.substr(0, open);
         while (!title.empty() && title.back() == ' ') title.pop_back();
+        if (title.empty() || (title.back() != ')' && title.back() != ']')) break;
+        size_t open = title.find_last_of(title.back() == ')' ? '(' : '[');
+        if (open == std::string::npos || open == 0) break;
+        title = title.substr(0, open);
     }
-    return title;
+    return cut_at(title, {" feat. ", " feat ", " ft. ", " ft ", " featuring ", " avec ", " con ", " mit "});
+}
+
+// "Daft Punk - Topic", "DaftPunkVEVO", "Daft Punk, Pharrell Williams", "A & B", "A et B" (YouTube Music joins artists
+// in the interface's language) -> the main artist, as LRCLIB files it.
+std::string main_artist(std::string artist) {
+    artist = cut_at(artist, {" - topic", ", ", " & ", " x ", " feat", " ft.", " et ", " and ", " y ", " und ", " e ",
+                             " i ", " en ", " og ", " och ", " ve ", " \xD0\xB8 "});
+    if (artist.size() > 4 && artist.compare(artist.size() - 4, 4, "VEVO") == 0) artist.resize(artist.size() - 4);
+    return artist;
 }
 
 std::vector<LyricLine> plain_lines(const std::string& text) {
@@ -255,6 +276,7 @@ bool lrclib_get(const std::string& url, json& out, std::string& error) {
     req.headers = {{"User-Agent", "OmegaTube (https://github.com/IIyn/omegatube)"}};
     net::Response res = net::fetch(req, 4 * 1024 * 1024);
     if (res.status == 404) {
+        OLOG("lrclib: %s -> 404", url.substr(url.find("/api/")).c_str());
         out = json();
         return true;
     }
@@ -263,6 +285,8 @@ bool lrclib_get(const std::string& url, json& out, std::string& error) {
         return false;
     }
     out = json::parse(res.body, nullptr, false);
+    OLOG("lrclib: %s -> %d, %zu bytes, %s", url.substr(url.find("/api/")).c_str(), res.status, res.body.size(),
+         out.is_array() ? (std::to_string(out.size()) + " results").c_str() : out.is_object() ? "record" : "?");
     if (out.is_discarded()) {
         error = "lrclib: invalid json";
         return false;
@@ -432,11 +456,23 @@ std::vector<LyricLine> parse_lrc(const std::string& lrc) {
             std::string tag = line.substr(at + 1, close - at - 1);
             size_t colon = tag.find(':');
             if (colon == std::string::npos || colon == 0 || !isdigit(static_cast<unsigned char>(tag[0]))) break;
-            char* end = nullptr;
-            long minutes = strtol(tag.c_str(), &end, 10);
-            double seconds = strtod(tag.c_str() + colon + 1, &end);
-            if (!end || *end != '\0') break;
-            stamps.push_back(static_cast<int64_t>((minutes * 60 + seconds) * 1000 + 0.5));
+            // Parsed by hand: strtod follows the process locale, and the TV's French one wants "14,91".
+            int64_t minutes = 0, seconds = 0, frac = 0, scale = 1000;
+            size_t i = 0;
+            for (; i < colon; i++) {
+                if (!isdigit(static_cast<unsigned char>(tag[i]))) break;
+                minutes = minutes * 10 + (tag[i] - '0');
+            }
+            if (i != colon) break;
+            for (i = colon + 1; i < tag.size() && isdigit(static_cast<unsigned char>(tag[i])); i++)
+                seconds = seconds * 10 + (tag[i] - '0');
+            if (i == colon + 1) break;
+            if (i < tag.size() && (tag[i] == '.' || tag[i] == ',' || tag[i] == ':')) {
+                for (i++; i < tag.size() && isdigit(static_cast<unsigned char>(tag[i])); i++)
+                    if (scale > 1) frac += (tag[i] - '0') * (scale /= 10);
+            }
+            if (i != tag.size()) break;
+            stamps.push_back((minutes * 60 + seconds) * 1000 + frac);
             at = close + 1;
         }
         if (stamps.empty()) continue;
@@ -515,24 +551,13 @@ bool youtube_music_lyrics(const std::string& lyrics_id, Lyrics& out, std::string
     return !out.lines.empty();
 }
 
-bool lrclib_lyrics(const MusicTrack& track, Lyrics& out, std::string& error) {
-    out = Lyrics{};
-    std::string api = cfg::str({"lyrics", "lrclib"}, "https://lrclib.net");
-    if (api.empty() || track.title.empty()) return false;
-    std::string title = clean_title(track.title);
-    std::string artist = track.artist;
-    size_t comma = artist.find(", ");   // several artists: LRCLIB usually files the song under the first one
-    std::string main_artist = comma == std::string::npos ? artist : artist.substr(0, comma);
+namespace {
+
+// Best LRCLIB search result for the track: a duration within 10 s (else another version: live, remix, extended),
+// synchronised lyrics first, then the closest duration.
+bool pick_lrclib(const std::string& url, const MusicTrack& track, Lyrics& out, std::string& error) {
     json r;
-    // Exact match first (title, artist, album, duration within 2 s), then a search scored by duration.
-    std::string url = api + "/api/get?track_name=" + url_encode(title) + "&artist_name=" + url_encode(main_artist);
-    if (!track.album.empty()) url += "&album_name=" + url_encode(track.album);
-    if (track.duration_s > 0) url += "&duration=" + std::to_string(track.duration_s);
-    if (!lrclib_get(url, r, error)) return false;
-    if (lrclib_record(r, out)) return true;
-    if (!lrclib_get(api + "/api/search?track_name=" + url_encode(title) + "&artist_name=" + url_encode(main_artist), r, error))
-        return false;
-    if (!r.is_array()) return false;
+    if (!lrclib_get(url, r, error) || !r.is_array()) return false;
     const json* best = nullptr;
     int64_t best_score = INT64_MAX;
     for (const json& c : r) {
@@ -550,6 +575,76 @@ bool lrclib_lyrics(const MusicTrack& track, Lyrics& out, std::string& error) {
     return best && lrclib_record(*best, out);
 }
 
+}  // namespace
+
+bool lrclib_lyrics(const MusicTrack& track, Lyrics& out, std::string& error) {
+    out = Lyrics{};
+    std::string api = cfg::str({"lyrics", "lrclib"}, "https://lrclib.net");
+    if (api.empty() || track.title.empty()) return false;
+    std::string title = clean_title(track.title);
+    std::string artist = main_artist(track.artist);
+    // "Artist - Song" titles (uploads outside YouTube Music's catalogue): the song is after the dash.
+    size_t dash = title.find(" - ");
+    if (dash != std::string::npos && (artist.empty() || lower(title.substr(0, dash)).find(lower(artist)) == 0 ||
+                                      lower(artist).find(lower(title.substr(0, dash))) == 0)) {
+        if (artist.empty()) artist = main_artist(title.substr(0, dash));
+        title = clean_title(title.substr(dash + 3));
+    }
+    OLOG("lrclib: '%s' by '%s', %llds", title.c_str(), artist.c_str(), static_cast<long long>(track.duration_s));
+    if (title.empty()) return false;
+    json r;
+    // Exact match first (title, artist, album, duration within 2 s), then searches scored by duration.
+    std::string url = api + "/api/get?track_name=" + url_encode(title) + "&artist_name=" + url_encode(artist);
+    if (!track.album.empty()) url += "&album_name=" + url_encode(track.album);
+    if (track.duration_s > 0) url += "&duration=" + std::to_string(track.duration_s);
+    // Each step stops on synchronised lyrics; plain ones are kept from the first step that has them, in case no
+    // later step has better (LRCLIB often holds a plain copy under one spelling and synced ones under another).
+    Lyrics plain;
+    auto done = [&](bool found) {
+        if (found && out.synced) return true;
+        if (found && plain.lines.empty()) plain = out;
+        out = Lyrics{};
+        return false;
+    };
+    if (!lrclib_get(url, r, error)) return false;
+    if (done(lrclib_record(r, out))) return true;
+    if (done(pick_lrclib(api + "/api/search?track_name=" + url_encode(title) + "&artist_name=" + url_encode(artist),
+                         track, out, error)))
+        return true;
+    // Free text: catches artists filed under another spelling ("Beyoncé" / "Beyonce", "AC/DC" / "ACDC").
+    if (error.empty() &&
+        done(pick_lrclib(api + "/api/search?q=" + url_encode(artist.empty() ? title : artist + " " + title), track,
+                         out, error)))
+        return true;
+    out = std::move(plain);
+    if (!out.lines.empty()) error.clear();
+    return !out.lines.empty();
+}
+
+
+namespace {
+
+// The track as YouTube Music names it in English: it joins artists and credits in the interface's language
+// ("Travis Scott et Grand Theft Auto VI", "(avec X et Y)"), while LRCLIB files songs under the English forms.
+MusicTrack english_track(const MusicTrack& track) {
+    std::string lang = cfg::language();
+    if (track.video_id.empty() || lang.empty() || lang.rfind("en", 0) == 0) return track;
+    MusicQueue q;
+    std::string err;
+    t_language = "en";
+    bool ok = music_queue(track.video_id, "", q, err);
+    t_language.clear();
+    if (!ok || q.current.video_id != track.video_id || q.current.title.empty()) {
+        OLOG("lyrics: no English metadata for %s%s%s", track.video_id.c_str(), err.empty() ? "" : ": ", err.c_str());
+        return track;
+    }
+    MusicTrack en = q.current;
+    if (en.duration_s <= 0) en.duration_s = track.duration_s;
+    return en;
+}
+
+}  // namespace
+
 bool fetch_lyrics(const MusicQueue& queue, Lyrics& out, std::string& error) {
     out = Lyrics{};
     std::string err;
@@ -560,7 +655,7 @@ bool fetch_lyrics(const MusicQueue& queue, Lyrics& out, std::string& error) {
         if (!err.empty()) OLOG("lyrics: %s", err.c_str());
         err.clear();
         Lyrics lrc;
-        bool found = lrclib_lyrics(queue.current, lrc, err);
+        bool found = lrclib_lyrics(english_track(queue.current), lrc, err);
         if (!err.empty()) OLOG("lyrics: %s", err.c_str());
         if (found && (lrc.synced || ytm.lines.empty())) out = std::move(lrc);
         else out = std::move(ytm);

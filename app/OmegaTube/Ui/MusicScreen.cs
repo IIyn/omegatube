@@ -79,6 +79,18 @@ namespace OmegaTube.Ui
         private bool closing, ended;
         private Timer tick;
         private DateTime toastUntil;
+        private string playIcon = "pause";   // icon shown on the play / pause button (ResourceUrl is not read back)
+        private string lastTickError;        // logged once per kind: the tick keeps running after an error
+
+        // Playback clock for the lyrics: the core's position, carried forward with wall time between its updates
+        // (ticks are 100 ms apart, and a position that stopped moving while playing must not freeze the lyrics).
+        private long clockMs;
+        private DateTime clockAt = DateTime.Now;
+        private long lastRawMs = -1;
+        private DateTime rawMovedAt = DateTime.Now;
+        private bool clockRunning;
+        private bool loggedStuck;
+        private DateTime nextPosLog;
 
         public MusicScreen(App app, VideoItem item, long startMs = -1) : base(app)
         {
@@ -388,6 +400,11 @@ namespace OmegaTube.Ui
             PlayerScreen.Release(player);
             player = IntPtr.Zero;
             stats = default(NativeCore.PlayerStats);
+            clockMs = 0;
+            clockAt = DateTime.Now;
+            clockRunning = false;
+            lastRawMs = -1;
+            loggedStuck = false;
             ended = false;
             current = next;
             ShowTrack();
@@ -416,7 +433,7 @@ namespace OmegaTube.Ui
 
         private void Previous()
         {
-            if (stats.PositionMs > 5000 || history.Count == 0)
+            if (Position > 5000 || history.Count == 0)
             {
                 Seek(0);
                 return;
@@ -443,7 +460,8 @@ namespace OmegaTube.Ui
                 return;
             }
             target = Math.Max(0, target);
-            stats.PositionMs = target;   // the lyrics and the bar move at once
+            clockMs = target;   // the lyrics and the bar move at once
+            clockAt = DateTime.Now;
             UpdateProgress();
             UpdateLyrics(true);
             Task.Run(() => NativeCore.PlayerSeek(p, target));
@@ -451,7 +469,64 @@ namespace OmegaTube.Ui
 
         // ---------------------------------------------------------------- per tick
 
+        private long Position => clockMs + (clockRunning ? (long)(DateTime.Now - clockAt).TotalMilliseconds : 0);
+
+        private void SyncClock(DateTime now)
+        {
+            long raw = stats.PositionMs;
+            bool playing = stats.State == 3 && stats.Buffering == 0 && stats.Eos == 0;
+            if (raw != lastRawMs)
+            {
+                // The core moved: trust it (it is exact; the estimate only fills the gaps).
+                lastRawMs = raw;
+                rawMovedAt = now;
+                clockMs = raw;
+                clockAt = now;
+            }
+            else if (!playing || !clockRunning)
+            {
+                clockMs = Position;   // freeze where the estimate stands
+                clockAt = now;
+            }
+            else if (!loggedStuck && (now - rawMovedAt).TotalSeconds > 3)
+            {
+                loggedStuck = true;
+                NativeCore.Log($"music: player position stuck at {raw} ms while playing, lyrics follow the wall clock");
+            }
+            clockRunning = playing;
+            // The estimate never runs more than 2 s ahead of a core that keeps reporting the same position.
+            if (clockRunning && (now - rawMovedAt).TotalSeconds < 3 && Position > raw + 2000)
+            {
+                clockMs = raw;
+                clockAt = now;
+            }
+            if (now >= nextPosLog && player != IntPtr.Zero)
+            {
+                nextPosLog = now.AddSeconds(10);
+                NativeCore.Log($"music: {current.Id} state {stats.State} core {raw} ms clock {Position} ms, line {litLine}/" +
+                               $"{(lyrics != null ? lyrics.Lines.Count : 0)} {(lyrics != null && lyrics.Synced ? "synced" : "plain/none")}");
+            }
+        }
+
         private void OnTick()
+        {
+            try
+            {
+                Step();
+            }
+            catch (Exception e)
+            {
+                // Keep ticking (a stopped timer freezes the bar and the lyrics for good); say it once.
+                string kind = e.GetType().Name + e.TargetSite;
+                if (kind != lastTickError)
+                {
+                    lastTickError = kind;
+                    UiGuard.Report("MusicScreen.OnTick", e);
+                }
+            }
+        }
+
+        private void Step()
         {
             DateTime now = DateTime.Now;
             if (now >= startAt && !closing)
@@ -469,10 +544,10 @@ namespace OmegaTube.Ui
                     SetLoading(stats.Buffering != 0);
                 }
                 string icon = stats.State == 4 ? "play" : "pause";
-                Button pp = buttons.Find(b => b.Action == Action.PlayPause);
-                if (!pp.Icon.ResourceUrl.EndsWith(icon + ".png"))
+                if (icon != playIcon)
                 {
-                    pp.Icon.ResourceUrl = Theme.Icon(icon);
+                    playIcon = icon;
+                    buttons.Find(b => b.Action == Action.PlayPause).Icon.ResourceUrl = Theme.Icon(icon);
                 }
                 if (stats.Eos != 0 && !ended)
                 {
@@ -481,6 +556,7 @@ namespace OmegaTube.Ui
                     return;
                 }
             }
+            SyncClock(now);
             UpdateProgress();
             UpdateLyrics(false);
             if (toast.Visibility && now > toastUntil)
@@ -492,7 +568,7 @@ namespace OmegaTube.Ui
         private void UpdateProgress()
         {
             long duration = stats.DurationMs > 0 ? stats.DurationMs : current.DurationS * 1000;
-            long pos = Math.Max(0, stats.PositionMs);
+            long pos = Math.Max(0, Position);
             float f = duration > 0 ? Math.Min(1f, (float)pos / duration) : 0f;
             progressFill.SizeWidth = ArtSize * f;
             playhead.PositionX = ArtX + ArtSize * f - 9;
@@ -551,6 +627,7 @@ namespace OmegaTube.Ui
             }
             if (lyrics == null)
             {
+                NativeCore.Log($"music: no lyrics for {current.Id}" + (l.Error != null ? ": " + l.Error : ""));
                 ShowLyricsState(l.Error != null ? T("Lyrics unavailable") : T("No lyrics for this song"));
                 if (focus == Focus.Lyrics)
                 {
@@ -559,6 +636,8 @@ namespace OmegaTube.Ui
                 return;
             }
             ShowLyricsState("");
+            NativeCore.Log($"music: lyrics for {current.Id}: {lyrics.Lines.Count} lines, " +
+                           $"{(lyrics.Synced ? "synced from " + lyrics.Lines[0].StartMs + " ms" : "plain")}, {l.Source}");
             int y = 0;
             foreach (LyricLine line in lyrics.Lines)
             {
@@ -590,7 +669,7 @@ namespace OmegaTube.Ui
             {
                 return;
             }
-            long pos = stats.PositionMs + LyricLeadMs;
+            long pos = Position + LyricLeadMs;
             int line = -1;
             for (int i = 0; i < lyrics.Lines.Count && lyrics.Lines[i].StartMs <= pos; i++)
             {
@@ -794,7 +873,7 @@ namespace OmegaTube.Ui
                 case Action.Video:
                     var video = current.ToItem(playlistId);
                     PlayerScreen.KeepAsVideo(video.Id);   // the user wants the picture: no switching back
-                    App.Replace(new PlayerScreen(App, video, player != IntPtr.Zero ? stats.PositionMs : 0));
+                    App.Replace(new PlayerScreen(App, video, player != IntPtr.Zero ? Position : 0));
                     return;
             }
             RefreshButtons();
@@ -844,7 +923,7 @@ namespace OmegaTube.Ui
                     return true;
                 case "XF86AudioForward":
                 case "XF86AudioRewind":
-                    Seek(stats.PositionMs + (key == "XF86AudioForward" ? 1 : -1) * App.Config.Player.SeekStepSeconds * 1000L);
+                    Seek(Position + (key == "XF86AudioForward" ? 1 : -1) * App.Config.Player.SeekStepSeconds * 1000L);
                     return true;
             }
             switch (focus)
@@ -881,7 +960,7 @@ namespace OmegaTube.Ui
                 case Focus.Timeline:
                     if (key == "Left" || key == "Right")
                     {
-                        Seek(stats.PositionMs + (key == "Left" ? -1 : 1) * App.Config.Player.SeekStepSeconds * 1000L);
+                        Seek(Position + (key == "Left" ? -1 : 1) * App.Config.Player.SeekStepSeconds * 1000L);
                     }
                     else if (key == "Down" || back)
                     {
