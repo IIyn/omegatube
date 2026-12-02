@@ -323,6 +323,35 @@ int Decipher::signature_timestamp() {
     return sts_;
 }
 
+int Decipher::current_signature_timestamp(std::string& error) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (light_sts_ != 0 && Clock::now() - light_checked_ < std::chrono::hours(1)) return light_sts_;
+    std::string id, url;
+    if (!find_player(id, url, error)) return light_sts_ != 0 ? light_sts_ : sts_;  // offline: the last known one
+    light_checked_ = Clock::now();
+    if (id == light_player_id_ && light_sts_ != 0) return light_sts_;
+    int sts = id == player_id_ ? sts_ : 0;  // the solver's player, already read
+    if (sts == 0 && !cache_dir_.empty()) sts = atoi(read_file(cache_dir_ + "/player-" + id + ".sts").c_str());
+    if (sts == 0) {
+        net::Request req;
+        req.url = url;
+        req.headers = {{"User-Agent", kTvUserAgent}};
+        net::Response js = net::fetch(req);
+        if (!js.ok()) {
+            error = "player js: " + (js.error.empty() ? "http " + std::to_string(js.status) : js.error);
+            return light_sts_;
+        }
+        sts = parse_sts(js.body);
+        if (sts == 0) {
+            error = "no signatureTimestamp in player " + id;
+            return light_sts_;
+        }
+    }
+    light_player_id_ = id;
+    light_sts_ = sts;
+    return sts;
+}
+
 bool Decipher::solve_cached(const char* type, const std::string& challenge, std::string& out, std::string& error) {
     bool is_n = std::string(type) == "n";
     if (is_n) {

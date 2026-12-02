@@ -13,6 +13,7 @@
 #include "util/log.h"
 #include "util/remote_config.h"
 #include "yt/auth.h"
+#include "yt/js_solver.h"
 
 namespace omega::yt {
 namespace {
@@ -65,18 +66,27 @@ std::string account_host(const std::string& url) {
     return url.compare(0, stats.size(), stats) == 0 ? "https://www.youtube.com/" + url.substr(stats.size()) : url;
 }
 
-void add_client(Fields& f, const std::string& version) {
-    f.push_back({"c", cfg::str({"innertube", "browse", "clientName"})});
-    f.push_back({"cver", version});
+// The TV client the history requests go as (remote-config innertube.history; the feeds' client without it). Since
+// 2026-12 YouTube answers its player request only with a signatureTimestamp, and refuses the Cobalt user agent of
+// the feeds' client ("UNPLAYABLE: the page needs to be reloaded"): no tracking URLs, nothing in the history.
+json history_client() {
+    json c = cfg::obj({"innertube", "history"});
+    if (!c.is_object() || c.value("clientName", "").empty()) c = cfg::obj({"innertube", "browse"});
+    return c;
+}
+
+void add_client(Fields& f, const json& c) {
+    f.push_back({"c", c.value("clientName", "")});
+    f.push_back({"cver", c.value("clientVersion", "")});
     f.push_back({"cplayer", "UNIPLAYER"});
     f.push_back({"cplatform", "TV"});
     f.push_back({"hl", "en_US"});
 }
 
-bool ping(const std::string& url, const std::string& token) {
+bool ping(const std::string& url, const json& c, const std::string& token) {
     net::Request req;
     req.url = account_host(url);
-    req.headers = {{"User-Agent", cfg::str({"innertube", "browse", "userAgent"})},
+    req.headers = {{"User-Agent", c.value("userAgent", "")},
                    {"Authorization", "Bearer " + token}};
     net::Response res = net::fetch(req);
     return res.error.empty() && res.status >= 200 && res.status < 300;
@@ -84,15 +94,21 @@ bool ping(const std::string& url, const std::string& token) {
 
 // The account's tracking URLs: the TV client's player answer with the Bearer token (a token-less
 // client's URLs are anonymous).
-bool tracking_urls(const std::string& video_id, const std::string& token, std::string& playback,
+bool tracking_urls(const std::string& video_id, const json& c, const std::string& token, std::string& playback,
                    std::string& watchtime) {
-    json c = cfg::obj({"innertube", "browse"});
     json client = c.value("context", json::object());
     client["clientName"] = c.value("clientName", "");
     client["clientVersion"] = c.value("clientVersion", "");
     client["hl"] = cfg::language();
     client["gl"] = cfg::region();
     json body = {{"context", {{"client", client}}}, {"videoId", video_id}, {"contentCheckOk", true}, {"racyCheckOk", true}};
+    std::string sts_error;
+    int sts = shared_decipher().current_signature_timestamp(sts_error);
+    if (sts != 0)
+        body["playbackContext"] = {{"contentPlaybackContext",
+                                    {{"html5Preference", "HTML5_PREF_WANTS"}, {"signatureTimestamp", sts}}}};
+    else
+        OLOG("history: no signatureTimestamp (%s)", sts_error.c_str());
     net::Request req;
     req.method = "POST";
     req.url = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false";
@@ -112,6 +128,10 @@ bool tracking_urls(const std::string& video_id, const std::string& token, std::s
     const json& t = r.is_object() ? r.value("playbackTracking", json::object()) : json::object();
     playback = t.value("videostatsPlaybackUrl", json::object()).value("baseUrl", "");
     watchtime = t.value("videostatsWatchtimeUrl", json::object()).value("baseUrl", "");
+    if (playback.empty() && r.is_object()) {
+        const json& ps = r.value("playabilityStatus", json::object());
+        OLOG("history: player %s: %s %s", video_id.c_str(), ps.value("status", "?").c_str(), ps.value("reason", "").c_str());
+    }
     return !playback.empty();
 }
 
@@ -131,18 +151,18 @@ void WatchReporter::run() {
     std::string error;
     std::string token = shared_auth().access_token(error);
     if (token.empty()) return;  // signed out: nothing to report
+    const json client = history_client();
     std::string playback, watchtime;
-    if (!tracking_urls(video_id_, token, playback, watchtime)) {
+    if (!tracking_urls(video_id_, client, token, playback, watchtime)) {
         OLOG("history: no tracking URLs for %s", video_id_.c_str());
         return;
     }
     const std::string cpn = make_cpn();
-    const std::string version = cfg::str({"innertube", "browse", "clientVersion"});
     // el=detailpage: without it YouTube files the view as a Short and it never shows in the history.
     Fields pf = {{"ver", "2"}, {"cpn", cpn}, {"cmt", "0"}, {"el", "detailpage"}};
-    add_client(pf, version);
+    add_client(pf, client);
     pf.insert(pf.end(), {{"rt", "0.000"}, {"fs", "0"}, {"muted", "0"}, {"volume", "100"}});
-    bool ok = ping(stats_url(playback, pf), token);
+    bool ok = ping(stats_url(playback, pf), client, token);
     OLOG("history: playback ping %s -> %s", video_id_.c_str(), ok ? "ok" : "failed");
 
     const auto started = std::chrono::steady_clock::now();
@@ -174,9 +194,9 @@ void WatchReporter::run() {
         // The last report of the playback (player closed): YouTube's players flag it, and it is the one
         // the account's resume point follows on other devices.
         if (final_report) wf.push_back({"final", "1"});
-        add_client(wf, version);
+        add_client(wf, client);
         wf.insert(wf.end(), {{"rt", seconds_text(elapsed)}, {"muted", "0"}, {"volume", "100"}});
-        bool sent = ping(stats_url(watchtime, wf), token);
+        bool sent = ping(stats_url(watchtime, wf), client, token);
         if (final_report || !sent)
             OLOG("history: %swatchtime %s %.0f-%.0f s -> %s", final_report ? "final " : "", video_id_.c_str(),
                  span_start / 1000.0, last / 1000.0, sent ? "ok" : "failed");

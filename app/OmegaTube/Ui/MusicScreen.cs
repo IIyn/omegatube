@@ -247,8 +247,18 @@ namespace OmegaTube.Ui
             closing = true;
             tick?.Stop();
             spin.Stop();
+            SavePosition();
             PlayerScreen.Release(player);
             player = IntPtr.Zero;
+        }
+
+        // Like the video player: the track's position goes to the local store (resume point, cards' progress bars).
+        private void SavePosition()
+        {
+            if (player != IntPtr.Zero && stats.DurationMs > 0 && current.Id.Length > 0)
+            {
+                LocalStore.SavePosition(current.Id, stats.Eos != 0 ? stats.DurationMs : stats.PositionMs, stats.DurationMs);
+            }
         }
 
         private async Task StartPlayer(int gen, long fromMs)
@@ -397,6 +407,7 @@ namespace OmegaTube.Ui
                 history.Add(current);
             }
             generation++;
+            SavePosition();
             PlayerScreen.Release(player);
             player = IntPtr.Zero;
             stats = default(NativeCore.PlayerStats);
