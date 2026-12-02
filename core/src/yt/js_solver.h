@@ -45,6 +45,9 @@ public:
     bool ensure(std::string& error);
     // signatureTimestamp of the current player, for the player request (0 before ensure()).
     int signature_timestamp();
+    // signatureTimestamp of the current TV player without preparing the solver (no JS parsing: cheap enough during
+    // playback); re-checked at most hourly. 0 when it cannot be found.
+    int current_signature_timestamp(std::string& error);
     // Builds a playable URL from a format's "url" or "signatureCipher" (s/sp/url), with n deciphered.
     bool stream_url(const std::string& url, const std::string& signature_cipher, std::string& out, std::string& error);
 
@@ -57,6 +60,9 @@ private:
     int sts_ = 0;
     std::chrono::steady_clock::time_point checked_{};
     std::unique_ptr<JsSolver> solver_;
+    std::string light_player_id_;  // current_signature_timestamp's own player (the solver's may be older)
+    int light_sts_ = 0;
+    std::chrono::steady_clock::time_point light_checked_{};
     std::map<std::string, std::string> n_cache_;  // same n across all formats of a response
 };
 

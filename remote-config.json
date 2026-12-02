@@ -101,6 +101,17 @@
         "deviceModel": "SmartTV"
       }
     },
+    "history": {
+      "_comment": "Watch history (playback statistics pings, Bearer token). YouTube refuses the Cobalt user agent here; the core adds the TV player's signatureTimestamp. Builds without this key use browse.",
+      "clientName": "TVHTML5",
+      "clientVersion": "7.20260707.07.00",
+      "clientNameId": 7,
+      "userAgent": "Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1",
+      "context": {
+        "deviceMake": "Samsung",
+        "deviceModel": "SmartTV"
+      }
+    },
     "search": {
       "_comment": "Signed-out search. clientVersion is read from youtube.com when possible; this is the fallback.",
       "clientName": "WEB",
