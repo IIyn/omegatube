@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using OmegaTube.Data;
 using Tizen.NUI;
 using Tizen.NUI.BaseComponents;
+using static OmegaTube.I18n;
 
 namespace OmegaTube.Ui
 {
@@ -394,7 +395,8 @@ namespace OmegaTube.Ui
         {
             var parts = new List<string>();
             if (!string.IsNullOrEmpty(item.Channel)) parts.Add(item.Channel);
-            if (!string.IsNullOrEmpty(item.Views)) parts.Add(item.Views);
+            string views = item.Live ? Watching(item.Views) : Views(item.Views);
+            if (views.Length > 0) parts.Add(views);
             if (!string.IsNullOrEmpty(item.Published)) parts.Add(item.Published);
             return string.Join("   ·   ", parts);
         }

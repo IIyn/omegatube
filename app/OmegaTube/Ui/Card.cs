@@ -197,9 +197,10 @@ namespace OmegaTube.Ui
         private static string MetaLine(VideoItem item)
         {
             string line = item.Channel;
-            if (!string.IsNullOrEmpty(item.Views))
+            string views = item.Live ? Watching(item.Views) : Views(item.Views);
+            if (views.Length > 0)
             {
-                line += " • " + item.Views;
+                line += " • " + views;
             }
             if (!string.IsNullOrEmpty(item.Published))
             {

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace OmegaTube
 {
@@ -25,6 +26,21 @@ namespace OmegaTube
 
         // "1.5" -> "1,5" outside English.
         public static string Decimal(string number) => Lang == "en" ? number : number.Replace('.', ',');
+
+        // 54321 -> "54K" / "54 k", 1234567 -> "1.2M" / "1,2 M" (suffixes and decimal mark from the app language).
+        public static string Count(long n)
+        {
+            string Short(double v) => Decimal(v.ToString(v < 10 ? "0.#" : "0", CultureInfo.InvariantCulture));
+            return n >= 1_000_000_000 ? T("{0}B", Short(n / 1e9)) : n >= 1_000_000 ? T("{0}M", Short(n / 1e6))
+                 : n >= 1_000 ? T("{0}K", Short(n / 1e3)) : n.ToString(CultureInfo.InvariantCulture);
+        }
+
+        // "1.2M views" / "1 view"; "" when the count is unknown (negative) or zero.
+        public static string Views(long n) =>
+            n <= 0 ? "" : n >= 1_000 ? T("{0} views", Count(n)) : n > 1 ? T("{0} views", n) : T("{0} view", n);
+
+        // A live's viewers: "1.2K watching"; "" when unknown.
+        public static string Watching(long n) => n < 0 ? "" : T("{0} watching", Count(n));
 
         private static readonly Dictionary<string, string> Fr = new Dictionary<string, string>
         {
@@ -93,6 +109,7 @@ namespace OmegaTube
             ["{0} skipped"] = "{0} passé",
             ["{0} view"] = "{0} vue",
             ["{0} views"] = "{0} vues",
+            ["{0} watching"] = "{0} spectateurs",
             ["About"] = "À propos",
             ["Above 1080p, YouTube only offers VP9 or AV1"] = "Au-delà de 1080p, YouTube ne propose que VP9 ou AV1",
             ["Account"] = "Compte",
@@ -497,6 +514,7 @@ namespace OmegaTube
             ["{0} skipped"] = "{0} omitido",
             ["{0} view"] = "{0} visualización",
             ["{0} views"] = "{0} visualizaciones",
+            ["{0} watching"] = "{0} espectadores",
             ["About"] = "Acerca de",
             ["Above 1080p, YouTube only offers VP9 or AV1"] = "Por encima de 1080p, YouTube solo ofrece VP9 o AV1",
             ["Account"] = "Cuenta",
@@ -901,6 +919,7 @@ namespace OmegaTube
             ["{0} skipped"] = "{0} přeskočeno",
             ["{0} view"] = "{0} zhlédnutí",
             ["{0} views"] = "{0} zhlédnutí",
+            ["{0} watching"] = "{0} diváků",
             ["About"] = "Informace",
             ["Above 1080p, YouTube only offers VP9 or AV1"] = "Od rozlišení 1080p výše YouTube nabízí pouze VP9 nebo AV1",
             ["Account"] = "Účet",
@@ -1272,6 +1291,7 @@ namespace OmegaTube
             ["{0} skipped"] = "Пропущено: {0}",
             ["{0} view"] = "{0} просмотр",
             ["{0} views"] = "{0} просмотров",
+            ["{0} watching"] = "{0} зрителей",
             ["About"] = "О программе",
             ["Above 1080p, YouTube only offers VP9 or AV1"] = "В разрешении выше 1080p YouTube предлагает только VP9 или AV1",
             ["Account"] = "Аккаунт",

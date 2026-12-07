@@ -585,7 +585,7 @@ nlohmann::json items_json(const std::vector<omega::yt::FeedItem>& list) {
                          {"title", it.title},
                          {"channel", it.channel},
                          {"duration", it.duration},
-                         {"views", it.views},
+                         {"views", omega::yt::view_count(it.views_text)},
                          {"published", it.published},
                          {"thumbnail", it.thumbnail},
                          {"preview", it.preview},

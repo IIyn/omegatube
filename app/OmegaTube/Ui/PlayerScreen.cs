@@ -582,12 +582,13 @@ namespace OmegaTube.Ui
         {
             if (live || item.Live)
             {
-                return "●  " + T("LIVE") + (string.IsNullOrEmpty(item.Views) ? "" : "  •  " + item.Views);
+                string viewers = Watching(item.Views);
+                return "●  " + T("LIVE") + (viewers.Length == 0 ? "" : "  •  " + viewers);
             }
             string views = FormatViews(info.Views);
             if (views.Length == 0)
             {
-                views = item.Views ?? "";
+                views = Views(item.Views);
             }
             string date = details != null && details.Date.Length > 0 ? details.Date : item.Published ?? "";
             return views.Length > 0 && date.Length > 0 ? views + "  •  " + date : views + date;
@@ -748,8 +749,8 @@ namespace OmegaTube.Ui
             sub.Label.Text = sub.Active ? T("Subscribed") : T("Subscribe");
             like.Active = details.LikeStatus == "LIKE";
             dislike.Active = details.LikeStatus == "DISLIKE";
-            like.Label.Text = details.Likes >= 0 ? FormatCount(details.Likes) : T("Like");
-            dislike.Label.Text = details.Dislikes >= 0 ? FormatCount(details.Dislikes) : T("Dislike");
+            like.Label.Text = details.Likes >= 0 ? Count(details.Likes) : T("Like");
+            dislike.Label.Text = details.Dislikes >= 0 ? Count(details.Dislikes) : T("Dislike");
             LayoutChips();
         }
 
@@ -2296,22 +2297,7 @@ namespace OmegaTube.Ui
         }
 
         // Raw view count -> "1.2M views" / "845 views".
-        private static string FormatViews(string raw)
-        {
-            if (!long.TryParse(raw, out long n) || n <= 0)
-            {
-                return "";
-            }
-            return n >= 1_000 ? T("{0} views", FormatCount(n)) : n > 1 ? T("{0} views", n) : T("{0} view", n);
-        }
-
-        // 54321 -> "54K" / "54 k", 1234567 -> "1.2M" / "1,2 M" (suffixes and decimal mark from the app language).
-        private static string FormatCount(long n)
-        {
-            string Short(double v) => Decimal(v.ToString(v < 10 ? "0.#" : "0", CultureInfo.InvariantCulture));
-            return n >= 1_000_000_000 ? T("{0}B", Short(n / 1e9)) : n >= 1_000_000 ? T("{0}M", Short(n / 1e6))
-                 : n >= 1_000 ? T("{0}K", Short(n / 1e3)) : n.ToString();
-        }
+        private static string FormatViews(string raw) => long.TryParse(raw, out long n) ? Views(n) : "";
 
         internal static string Format(long ms)
         {

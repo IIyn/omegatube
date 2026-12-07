@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <functional>
 #include <mutex>
@@ -142,15 +143,15 @@ void parse_video_renderer(const json& v, Feed& out) {
     item.title = text_of(v.value("title", json::object()));
     item.channel = text_of(v.value("ownerText", v.value("longBylineText", json::object())));
     item.duration = text_of(v.value("lengthText", json::object()));
-    item.views = text_of(v.value("shortViewCountText", v.value("viewCountText", json::object())));
+    item.views_text = text_of(v.value("shortViewCountText", v.value("viewCountText", json::object())));
     item.published = text_of(v.value("publishedTimeText", json::object()));
     item.thumbnail = "https://i.ytimg.com/vi/" + item.video_id + "/mqdefault.jpg";
     item.preview = moving_thumbnail(v);
     for (const json& badge : v.value("badges", json::array()))
         if (badge.dump().find("LIVE") != std::string::npos) item.is_live = true;
     // Broadcasts have no length and count viewers ("18 k spectateurs" / "1.2K watching") instead of views.
-    if (item.duration.empty() && (item.views.find("spectateur") != std::string::npos ||
-                                  item.views.find("watching") != std::string::npos))
+    if (item.duration.empty() && (item.views_text.find("spectateur") != std::string::npos ||
+                                  item.views_text.find("watching") != std::string::npos))
         item.is_live = true;
     item.watched_percent = watched_percent(v.value("thumbnailOverlays", json::array()));
     out.items.push_back(std::move(item));
@@ -166,11 +167,18 @@ void parse_playlist_video(const json& v, Feed& out) {
     item.channel = text_of(v.value("shortBylineText", json::object()));
     item.duration = text_of(v.value("lengthText", json::object()));
     const json& runs = v.value("videoInfo", json::object()).value("runs", json::array());
-    if (!runs.empty()) item.views = runs[0].value("text", "");
+    if (!runs.empty()) item.views_text = runs[0].value("text", "");
     if (runs.size() >= 3) item.published = runs[2].value("text", "");
     item.thumbnail = "https://i.ytimg.com/vi/" + item.video_id + "/mqdefault.jpg";
     item.watched_percent = watched_percent(v.value("thumbnailOverlays", json::array()));
     out.items.push_back(std::move(item));
+}
+
+// A tile line item that only separates the others: "•", " • ", or (2026-12 layout) blanks.
+bool is_separator(std::string text) {
+    for (const char* blank : {" ", "\xC2\xA0"})  // spaces, no-break spaces
+        for (size_t at; (at = text.find(blank)) != std::string::npos;) text.erase(at, strlen(blank));
+    return text.empty() || text == "\xE2\x80\xA2";
 }
 
 // TV client layout (as in SmartTube's TileItem / ytps5): id in onSelectCommand.watchEndpoint, title in
@@ -196,7 +204,7 @@ void parse_tile(const json& t, Feed& out) {
         for (const json& line : meta.value("lines", json::array()))
             for (const json& li : line.value("lineRenderer", json::object()).value("items", json::array())) {
                 std::string text = text_of(li.value("lineItemRenderer", json::object()).value("text", json::object()));
-                if (item.channel.empty() && !text.empty() && text != "\xE2\x80\xA2" && text != " \xE2\x80\xA2 ")
+                if (item.channel.empty() && !is_separator(text))
                     item.channel = text;
             }
         int best = -1;
@@ -227,15 +235,16 @@ void parse_tile(const json& t, Feed& out) {
     const json& header = t.value("header", json::object()).value("tileHeaderRenderer", json::object());
     item.title = text_of(meta.value("title", json::object()));
     if (item.title.empty()) return;
-    // lines[0]: channel • views • age (sometimes split over two lines); "•" separators are skipped.
+    // lines[0]: channel • views • age (sometimes split over two lines); separators are skipped. Since 2026-12 the
+    // separators are "   " items and views a bare "32K" after a PLAY_ARROW icon item (no text).
     std::vector<std::string> parts;
     for (const json& line : meta.value("lines", json::array()))
         for (const json& li : line.value("lineRenderer", json::object()).value("items", json::array())) {
             std::string text = text_of(li.value("lineItemRenderer", json::object()).value("text", json::object()));
-            if (!text.empty() && text != "\xE2\x80\xA2" && text != " \xE2\x80\xA2 ") parts.push_back(text);
+            if (!is_separator(text)) parts.push_back(text);
         }
     if (!parts.empty()) item.channel = parts[0];
-    if (parts.size() > 1) item.views = parts[1];
+    if (parts.size() > 1) item.views_text = parts[1];
     if (parts.size() > 2) item.published = parts[2];
     item.thumbnail = "https://i.ytimg.com/vi/" + item.video_id + "/mqdefault.jpg";
     item.preview = moving_thumbnail(t);
@@ -281,7 +290,7 @@ void parse_lockup(const json& l, Feed& out) {
             if (!text.empty()) parts.push_back(text);
         }
     if (!parts.empty()) item.channel = parts[0];
-    if (parts.size() > 1) item.views = parts[1];
+    if (parts.size() > 1) item.views_text = parts[1];
     if (parts.size() > 2) item.published = parts[2];
     item.thumbnail = "https://i.ytimg.com/vi/" + item.video_id + "/mqdefault.jpg";
     item.preview = moving_thumbnail(l);
@@ -297,7 +306,7 @@ void parse_lockup(const json& l, Feed& out) {
         }
     }
     if (item.kind == "mix") item.duration = "MIX";  // its badge is an icon
-    if (item.views == "Playlist") item.views.clear();  // the type label, already shown by the badge
+    if (item.views_text == "Playlist") item.views_text.clear();  // the type label, already shown by the badge
     item.watched_percent = watched_percent(l.value("contentImage", json::object()));
     out.items.push_back(std::move(item));
 }
@@ -1169,8 +1178,8 @@ bool Client::channel(const std::string& channel_id, const std::string& continuat
     // expects [channel, views, age].
     for (FeedItem& item : out.items) {
         if (contains_any(item.channel, {"vue", "view"})) {
-            item.published = item.views;
-            item.views = item.channel;
+            item.published = item.views_text;
+            item.views_text = item.channel;
             item.channel.clear();
         }
         if (item.channel.empty()) item.channel = header.title;
@@ -1928,6 +1937,69 @@ bool account_info(const std::string& access_token, AccountInfo& out, std::string
     out.photo = last_thumbnail(item->value("accountPhoto", json::object()));
     if (out.photo.compare(0, 2, "//") == 0) out.photo = "https:" + out.photo;
     return true;
+}
+
+
+namespace {
+// Bytes of the blank at text[i]: a space, a no-break space or a narrow no-break space (fr "1 234"); 0 for none.
+size_t blank_at(const std::string& text, size_t i) {
+    if (text[i] == ' ') return 1;
+    if (text.compare(i, 2, "\xC2\xA0") == 0) return 2;
+    if (text.compare(i, 3, "\xE2\x80\xAF") == 0) return 3;
+    return 0;
+}
+}  // namespace
+
+int64_t view_count(const std::string& text) {
+    size_t i = text.find_first_of("0123456789");
+    if (i == std::string::npos) return -1;
+    // The number: groups of digits between marks ("," "." or blanks), as long as a digit follows the mark.
+    std::vector<std::string> groups(1);
+    std::string marks;  // marks[g]: the one before groups[g + 1] (' ' for any blank)
+    while (i < text.size()) {
+        char c = text[i];
+        if (c >= '0' && c <= '9') {
+            groups.back() += c;
+            i++;
+            continue;
+        }
+        size_t len = c == ',' || c == '.' ? 1 : blank_at(text, i);
+        if (len == 0 || i + len >= text.size() || text[i + len] < '0' || text[i + len] > '9') break;
+        marks += c == ',' || c == '.' ? c : ' ';
+        groups.emplace_back();
+        i += len;
+    }
+    // "1,5 k" / "1.5K": the last "," or "." is the decimal mark, unless 3 digits follow it ("1,234" / "1.234").
+    std::string whole, fraction;
+    for (size_t g = 0; g < groups.size(); g++) {
+        bool decimal = g > 0 && g + 1 == groups.size() && marks[g - 1] != ' ' && groups[g].size() != 3;
+        (decimal ? fraction : whole) += groups[g];
+    }
+    // The magnitude word right after the number ("K", "M de vues", "mil.", "тыс."), in the client language.
+    while (i < text.size() && blank_at(text, i)) i += blank_at(text, i);
+    std::string word;
+    while (i < text.size() && text[i] != '.' && !blank_at(text, i))
+        word += static_cast<char>(std::tolower(static_cast<unsigned char>(text[i++])));
+    std::string lang = cfg::language();
+    bool mil_is_million = lang == "cs" || lang == "sk";  // "1,2 mil." in Czech; "12 mil" is 12 thousand in Spanish
+    int64_t scale = 1;
+    for (const char* w : {"k", "tis", "tsd", "\xD1\x82\xD1\x8B\xD1\x81"})  // тыс
+        if (word == w) scale = 1000;
+    for (const char* w : {"m", "mi", "mio", "mln", "\xD0\xBC\xD0\xBB\xD0\xBD"})  // млн
+        if (word == w) scale = 1000000;
+    for (const char* w : {"b", "bn", "md", "mrd", "mld", "\xD0\xBC\xD0\xBB\xD1\x80\xD0\xB4"})  // млрд
+        if (word == w) scale = 1000000000;
+    if (word == "mil") scale = mil_is_million ? 1000000 : 1000;
+    // Digits only, no strtod: the TV core runs in a locale whose decimal mark is ",".
+    int64_t n = 0;
+    for (char c : whole) n = n * 10 + (c - '0');
+    n *= scale;
+    int64_t unit = scale;
+    for (char c : fraction) {
+        unit /= 10;
+        n += (c - '0') * unit;
+    }
+    return n;
 }
 
 }  // namespace omega::yt
