@@ -23,4 +23,14 @@ constexpr int kMaxFrameW = 640, kMaxFrameH = 360;
 bool webp_to_sheet(const std::string& webp, const std::string& path, int max_frames, SpriteSheet& out,
                    std::string& error);
 
+// True when `bytes` starts like a WebP file (RIFF....WEBP).
+bool is_webp(const std::string& bytes);
+
+// Decodes a still WebP (or the first frame of an animated one) and writes it as a 24-bit BMP at `path`: the TV's
+// image loader draws no WebP, and YouTube serves some stills (chapter thumbnails) only in that format. Images
+// larger than kMaxStillW x kMaxStillH are refused. Never throws.
+constexpr int kMaxStillW = 1280, kMaxStillH = 720;
+
+bool webp_still_to_bmp(const std::string& webp, const std::string& path, std::string& error);
+
 }  // namespace omega::media

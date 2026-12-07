@@ -28,6 +28,9 @@ OMEGA_API char* omega_report_upload(const char* text);
 // Network: downloads an https URL (redirects followed) to out_path, written whole or not at all, up to max_bytes
 // (interface plugins and their index). {"size","sha256"} (lower-case hex of the file) or {"error"}.
 OMEGA_API char* omega_download(const char* url, const char* out_path, int max_bytes);
+// An image the TV can draw: downloads an https image (at most 2 MB) to out_base + ".jpg" / ".png", or, for a WebP
+// (which the TV's loader does not draw), decodes it to out_base + ".bmp". {"path"} (the file written) or {"error"}.
+OMEGA_API char* omega_fetch_image(const char* url, const char* out_base);
 
 // Sanity check run by the shell at startup: exercises the C++ runtime
 // (std::string, exceptions, threads) and returns 0 when everything works.

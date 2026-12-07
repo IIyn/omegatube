@@ -1114,6 +1114,29 @@ bool Client::details(const std::string& video_id, const std::string& access_toke
             if (sub->is_object()) out.channel_id = sub->value("channelId", "");
     if (out.channel_avatar.compare(0, 2, "//") == 0) out.channel_avatar = "https:" + out.channel_avatar;
 
+    // Chapters: the seek bar's markers (playerOverlays...multiMarkersPlayerBarRenderer.markersMap). The creator's
+    // (DESCRIPTION_CHAPTERS) win over YouTube's automatic ones (AUTO_CHAPTERS); other keys are quizzes, heatmaps...
+    if (const json* markers = find_key(r, "markersMap"); markers && markers->is_array()) {
+        const json* best = nullptr;
+        for (const json& entry : *markers) {
+            const std::string key = entry.value("key", "");
+            if (!entry.contains("value") || !entry["value"].contains("chapters")) continue;
+            if (key == "DESCRIPTION_CHAPTERS" || (key == "AUTO_CHAPTERS" && !best)) best = &entry["value"]["chapters"];
+        }
+        if (best && best->is_array()) {
+            for (const json& c : *best) {
+                const json chapter = c.value("chapterRenderer", json::object());
+                const json start = chapter.value("timeRangeStartMillis", json());
+                if (!start.is_number()) continue;
+                std::string thumb = last_thumbnail(chapter.value("thumbnail", json::object()));
+                if (thumb.compare(0, 2, "//") == 0) thumb = "https:" + thumb;
+                out.chapters.push_back({start.get<int64_t>(), text_of(chapter.value("title", json::object())), thumb});
+            }
+            std::sort(out.chapters.begin(), out.chapters.end(),
+                      [](const Chapter& a, const Chapter& b) { return a.start_ms < b.start_ms; });
+        }
+    }
+
     // The account's state: only the TV "next" answer (with the Bearer token) knows it.
     if (!access_token.empty()) {
         net::Response tv = post_as_account("next", {{"videoId", video_id}}, access_token);
@@ -1130,8 +1153,8 @@ bool Client::details(const std::string& video_id, const std::string& access_toke
             OLOG("yt: details %s: account state %s", video_id.c_str(), http_error("tv next", tv).c_str());
         }
     }
-    OLOG("yt: details %s: '%s' %s, %s, like %s, subscribed %d", video_id.c_str(), out.channel.c_str(),
-         out.subscribers.c_str(), out.date.c_str(), out.like_status.c_str(), out.subscribed);
+    OLOG("yt: details %s: '%s' %s, %s, like %s, subscribed %d, %zu chapters", video_id.c_str(), out.channel.c_str(),
+         out.subscribers.c_str(), out.date.c_str(), out.like_status.c_str(), out.subscribed, out.chapters.size());
     return true;
 }
 
