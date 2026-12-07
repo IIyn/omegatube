@@ -187,6 +187,59 @@ bool write_atomically(const std::vector<uint8_t>& bmp, const std::string& path, 
 
 }  // namespace
 
+bool is_webp(const std::string& bytes) {
+    return bytes.size() >= 12 && bytes.compare(0, 4, "RIFF") == 0 && bytes.compare(8, 4, "WEBP") == 0;
+}
+
+bool webp_still_to_bmp(const std::string& webp, const std::string& path, std::string& error) {
+    if (path.empty()) {
+        error = "webp: no output path";
+        return false;
+    }
+    try {
+        const auto* bytes = reinterpret_cast<const uint8_t*>(webp.data());
+        WebPBitstreamFeatures features;
+        if (WebPGetFeatures(bytes, webp.size(), &features) != VP8_STATUS_OK) {
+            error = "webp: not a WebP image";
+            return false;
+        }
+        const int w = features.width, h = features.height;
+        if (w <= 0 || h <= 0 || w > kMaxStillW || h > kMaxStillH) {
+            error = "webp: image too large";
+            return false;
+        }
+        std::vector<uint8_t> bmp;
+        {
+            std::lock_guard<std::mutex> lock(decode_mutex);
+            int dw = 0, dh = 0;
+            uint8_t* rgba = WebPDecodeRGBA(bytes, webp.size(), &dw, &dh);
+            if (!rgba || dw != w || dh != h) {
+                if (rgba) WebPFree(rgba);
+                error = "webp: decode failed";
+                return false;
+            }
+            const size_t stride = (static_cast<size_t>(w) * 3 + 3) & ~static_cast<size_t>(3);
+            bmp.assign(54 + stride * static_cast<size_t>(h), 0);
+            bmp[0] = 'B';
+            bmp[1] = 'M';
+            put32(bmp, 2, static_cast<uint32_t>(bmp.size()));
+            put32(bmp, 10, 54);
+            put32(bmp, 14, 40);
+            put32(bmp, 18, static_cast<uint32_t>(w));
+            put32(bmp, 22, static_cast<uint32_t>(h));
+            put16(bmp, 26, 1);
+            put16(bmp, 28, 24);
+            put32(bmp, 34, static_cast<uint32_t>(stride * h));
+            blit_cell(rgba, w, h, bmp.data() + 54, stride, h, 0, 0);
+            WebPFree(rgba);
+        }
+        return write_atomically(bmp, path, error);
+    } catch (const std::exception& e) {
+        error = std::string("webp: ") + e.what();
+        return false;
+    }
+}
+
 bool webp_to_sheet(const std::string& webp, const std::string& path, int max_frames, SpriteSheet& out,
                    std::string& error) {
     out = SpriteSheet{};

@@ -7,7 +7,7 @@
 //   ytcheck --captions <videoId> [lang] [tlang]  caption tracks, then the first cues of the `lang` track
 //                                (default: the first one), machine-translated to tlang if given
 //   ytcheck --account            name / handle / photo of the account of a previous --signin
-//   ytcheck --details <videoId>  date, channel, like / subscription state (with a --signin token), RYD votes
+//   ytcheck --details <videoId>  date, channel, like / subscription state (with a --signin token), RYD votes, chapters
 //   ytcheck --channel <channelId>  channel header + first videos
 //   ytcheck --comments <videoId> [new]  comments header + first two pages (new: newest first)
 //   ytcheck --post-comment <videoId> <text>  posts a comment as the --signin account
@@ -370,6 +370,12 @@ int main(int argc, char** argv) {
                d.channel.c_str(), d.channel_id.c_str(), d.subscribers.c_str(), d.channel_avatar.c_str(), d.date.c_str(),
                static_cast<long long>(likes), static_cast<long long>(dislikes), d.like_status.c_str(), d.subscribed,
                token.empty() ? "  (signed out: run --signin for the account state)" : "");
+        printf("%zu chapters\n", d.chapters.size());
+        for (const auto& c : d.chapters)
+            printf("  %3lld:%02lld  %s\n", static_cast<long long>(c.start_ms / 60000),
+                   static_cast<long long>(c.start_ms / 1000 % 60), c.title.c_str());
+        if (getenv("THUMBS"))
+            for (const auto& c : d.chapters) printf("  %s\n", c.thumbnail.c_str());
         return 0;
     }
     if (argc >= 3 && (strcmp(argv[1], "--comments") == 0 || strcmp(argv[1], "--replies") == 0)) {

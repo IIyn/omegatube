@@ -302,7 +302,7 @@ namespace OmegaTube
         private static CreateYtFn _playerCreateYouTube;
         private static CreatePreviewFn _playerCreatePreview;
         private static CreateYtAudioFn _playerCreateYouTubeAudio;
-        private static Ip_bb _musicQueue;
+        private static Ip_bb _musicQueue, _fetchImage;
         private static Ip_b _musicHome, _musicType;
         private static Ip_bbbbbi _musicLyrics;
         private static I_b _previewPrefetch;
@@ -370,6 +370,7 @@ namespace OmegaTube
             _ytRate = Fn<Ip_bb>("omega_yt_rate");
             _ytSubscribe = Fn<Ip_bi>("omega_yt_subscribe");
             _download = Fn<Ip_bbi>("omega_download");
+            _fetchImage = Fn<Ip_bb>("omega_fetch_image");
             _ytLibraryPlaylists = Fn<Ip_v>("omega_yt_library_playlists");
             _ytPlaylistOptions = Fn<Ip_b>("omega_yt_playlist_options");
             _ytPlaylistEdit = Fn<Ip_bbi>("omega_yt_playlist_edit");
@@ -435,6 +436,8 @@ namespace OmegaTube
         public static IntPtr YtSubscribe(string channelId, bool subscribe) => _ytSubscribe(Utf8z(channelId), subscribe ? 1 : 0);
         // An https file to outPath, at most maxBytes: {"size","sha256"} or {"error"} (plugins, see omega_download).
         public static IntPtr Download(string url, string outPath, int maxBytes) => _download(Utf8z(url), Utf8z(outPath), maxBytes);
+        // An image the TV can draw (a WebP is decoded to BMP): {"path"} of the file written, or {"error"}.
+        public static IntPtr FetchImage(string url, string outBase) => _fetchImage(Utf8z(url), Utf8z(outBase));
         public static IntPtr YtComments(string videoId, string continuation) => _ytComments(Utf8z(videoId), Utf8z(continuation));
         // Animated WebP preview -> BMP sprite sheet at outPath; url "" = look it up by id (see omega_preview_sheet).
         public static IntPtr PreviewSheet(string videoId, string url, string outPath) =>

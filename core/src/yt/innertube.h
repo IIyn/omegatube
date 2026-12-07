@@ -97,11 +97,19 @@ struct VideoInfo {
     std::vector<std::pair<std::string, std::string>> translations;
 };
 
+// A chapter of the video (YouTube's own markers: the creator's from the description, or automatic ones).
+struct Chapter {
+    int64_t start_ms = 0;
+    std::string title;
+    std::string thumbnail;  // a still of the chapter (YouTube's), may be empty
+};
+
 struct VideoDetails {
     std::string channel_id, channel, channel_avatar, subscribers;  // subscribers: display text ("1,2 M d'abonnés")
     std::string date;           // display text ("12 mars 2023")
     std::string like_status;    // "LIKE" | "DISLIKE" | "INDIFFERENT" | "" (signed out / unknown)
     int subscribed = -1;        // 1 / 0, -1 unknown
+    std::vector<Chapter> chapters;  // in order, empty when the video has none
 };
 
 // A playlist of the account's library (TV FEplaylist_aggregation): Watch later, Liked videos, the playlists the

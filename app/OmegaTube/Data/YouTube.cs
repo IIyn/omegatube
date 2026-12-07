@@ -120,7 +120,15 @@ namespace OmegaTube.Data
         public long Likes = -1, Dislikes = -1;      // Return YouTube Dislike estimates
         public string LikeStatus = "";             // LIKE | DISLIKE | INDIFFERENT | "" (signed out)
         public int Subscribed = -1;                // 1 / 0 / -1 unknown
+        public List<Chapter> Chapters = new List<Chapter>();   // in order, empty when the video has none
         public string Error;
+    }
+
+    // A chapter of the video: where it starts and its title (YouTube's seek bar markers).
+    public class Chapter
+    {
+        public long StartMs;
+        public string Title = "", Thumbnail = "";
     }
 
     // A top-level comment (texts as YouTube displays them).
@@ -275,8 +283,17 @@ namespace OmegaTube.Data
             return Task.Run(() =>
             {
                 object root = Call(NativeCore.YtDetails(videoId));
+                var chapters = new List<Chapter>();
+                foreach (object c in Json.Arr(root, "chapters") ?? new List<object>())
+                {
+                    chapters.Add(new Chapter
+                    {
+                        StartMs = (long)Json.Num(c, "start"), Title = Json.Str(c, "title"), Thumbnail = Json.Str(c, "thumbnail"),
+                    });
+                }
                 return new VideoDetails
                 {
+                    Chapters = chapters,
                     ChannelId = Json.Str(root, "channelId"), Channel = Json.Str(root, "channel"),
                     ChannelAvatar = Json.Str(root, "channelAvatar"), Subscribers = Json.Str(root, "subscribers"),
                     Date = Json.Str(root, "date"), Likes = (long)Json.Num(root, "likes", -1),

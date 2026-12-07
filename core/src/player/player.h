@@ -90,7 +90,8 @@ private:
         std::atomic<bool> reconnecting{false};
         std::vector<media::Segment> segments;
         std::atomic<int64_t> submitted_ms{0};
-        std::atomic<uint32_t> underruns{0};
+        std::atomic<uint32_t> underruns{0};   // episodes, not callbacks (see on_buffer_status)
+        Clock::time_point last_underrun{};    // ESPlayer callback thread only
         std::atomic<uint64_t> bytes{0};
         std::thread demux_thread, feed_thread;
     };

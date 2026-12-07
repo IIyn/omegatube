@@ -587,9 +587,17 @@ void Player::on_error(int err, void* self) {
 
 void Player::on_buffer_status(esp::StreamType type, esp::BufferStatus status, void* self) {
     auto* p = static_cast<Player*>(self);
-    // Underruns are expected while filling up before prepare; only count them during playback.
-    if (status == esp::BUFFER_UNDERRUN && p->prepared_) {
+    // Underruns are expected while filling up before prepare and after a seek (ESPlayer reports one per packet
+    // until its buffer is above the threshold: hundreds a seek): only count them during playback. And one log line
+    // per episode: callbacks less than a second apart belong to the same one. A report while seconds of data are
+    // already fed is a late one from the seek (seen right after seek_done), not a starving decoder.
+    if (status == esp::BUFFER_UNDERRUN && p->prepared_ && !p->seek_pending_) {
         Track& t = type == esp::STREAM_VIDEO ? p->video_ : p->audio_;
+        if (t.submitted_ms - p->position_ms_ >= 1000) return;
+        const auto now = Clock::now();
+        const bool same_episode = now - t.last_underrun < std::chrono::seconds(1);
+        t.last_underrun = now;
+        if (same_episode) return;
         ++t.underruns;
         int64_t queued;
         {

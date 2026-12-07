@@ -680,7 +680,10 @@ char* omega_yt_details(const char* video_id) {
     int64_t likes = -1, dislikes = -1;
     std::string vote_error;
     if (!omega::yt::vote_counts(id, likes, dislikes, vote_error)) OLOG("details %s: %s", id.c_str(), vote_error.c_str());
+    nlohmann::json chapters = nlohmann::json::array();
+    for (const auto& c : d.chapters) chapters.push_back({{"start", c.start_ms}, {"title", c.title}, {"thumbnail", c.thumbnail}});
     return to_c_json({{"channelId", d.channel_id},
+                      {"chapters", chapters},
                       {"channel", d.channel},
                       {"channelAvatar", d.channel_avatar},
                       {"subscribers", d.subscribers},
@@ -1091,6 +1094,39 @@ bool private_lan_host(const std::string& host) {
 // interpreted. Written to a temporary name first so a cut transfer never leaves a partial file at out_path.
 // https, or plain http to a local network address (testing a plugin from one's computer; what is installed is the
 // same sandboxed data whatever the transport, and official files are checked against their hash).
+char* omega_fetch_image(const char* url, const char* out_base) {
+    try {
+        const std::string base = out_base ? out_base : "";
+        omega::net::Request req;
+        req.url = url ? url : "";
+        omega::net::Url parsed;
+        if (base.empty() || !omega::net::Url::parse(req.url, parsed) || !parsed.tls)
+            return to_c_json({{"error", "bad arguments (https only)"}});
+        omega::net::Response res = omega::net::fetch(req, 2u << 20);
+        if (!res.ok()) return to_c_json({{"error", res.error.empty() ? "HTTP " + std::to_string(res.status) : res.error}});
+        std::string error;
+        if (omega::media::is_webp(res.body)) {
+            const std::string path = base + ".bmp";
+            if (!omega::media::webp_still_to_bmp(res.body, path, error)) return to_c_json({{"error", error}});
+            return to_c_json({{"path", path}});
+        }
+        const bool png = res.body.compare(0, 4, "\x89PNG") == 0;
+        const std::string path = base + (png ? ".png" : ".jpg");
+        const std::string part = path + ".part";
+        FILE* f = fopen(part.c_str(), "wb");
+        if (!f) return to_c_json({{"error", "cannot write the file"}});
+        bool written = fwrite(res.body.data(), 1, res.body.size(), f) == res.body.size();
+        written = fclose(f) == 0 && written;
+        if (!written || rename(part.c_str(), path.c_str()) != 0) {
+            remove(part.c_str());
+            return to_c_json({{"error", "cannot write the file"}});
+        }
+        return to_c_json({{"path", path}});
+    } catch (const std::exception& e) {
+        return to_c_json({{"error", std::string("image: ") + e.what()}});
+    }
+}
+
 char* omega_download(const char* url, const char* out_path, int max_bytes) {
     try {
         const std::string target = out_path ? out_path : "";

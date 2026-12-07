@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Threading.Tasks;
 using OmegaTube.Config;
 using OmegaTube.Data;
@@ -17,9 +18,12 @@ namespace OmegaTube.Ui
     //    counts), a full-width seek bar with the SponsorBlock segments, and a row of round buttons:
     //    restart, -N s, play/pause, +N s, next | skip segment, subtitles, audio track, speed, quality, loop,
     //    stats (the focused one is named in a tooltip above it);
-    //  - focus rows, top to bottom: actions / seek bar (◀ ▶ seek) / buttons / suggestions / description and
+    //  - focus rows, top to bottom: actions / seek bar (◀ ▶ seek) / buttons / chapters (when the video has some:
+    //    OK jumps there) / suggestions / description and
     //    comments (WatchSection) (Up and Down move between them); the rows below the screen slide the whole block up;
     //  - subtitles are drawn by the app (YouTube json3 tracks), above the controls while they are shown;
+    //  - holding ◀ ▶ seeks faster the longer it is held (see SeekStep); the chapters (YouTube's markers) cut the
+    //    seek bar, the one under the playhead is named next to the time, and ⏮ ⏭ on the remote jump between them;
     //  - at the end: next in the playlist, (autoplay) the first suggestion after a short countdown, or the
     //    controls stay up on the finished video.
     public class PlayerScreen : Screen
@@ -34,7 +38,7 @@ namespace OmegaTube.Ui
         private static readonly HashSet<string> keptAsVideo = new HashSet<string>();
         private bool musicChecked;
 
-        private enum Focus { Hidden, Actions, Timeline, Buttons, Suggestions, Section, Panel, UpNext }
+        private enum Focus { Hidden, Actions, Timeline, Buttons, Chapters, Suggestions, Section, Panel, UpNext }
         private enum Social { Channel, Subscribe, Like, Dislike, Save, Music }
 
         // A pill of the actions row: icon or avatar, then text; sized from its text.
@@ -78,7 +82,8 @@ namespace OmegaTube.Ui
 
         private readonly VideoItem item;
         private readonly View chrome;          // everything at the bottom; slides up for suggestions
-        private readonly TextLabel titleLabel, metaLabel, timeLabel, durationLabel, clockLabel, stateLabel, statsLabel, toast;
+        private readonly View under;           // dark band below the screen, behind the chapter and suggestion rows
+        private readonly TextLabel titleLabel, metaLabel, timeLabel, durationLabel, chapterLabel, clockLabel, stateLabel, statsLabel, toast;
         private readonly TextLabel tooltip;
         private readonly View backdrop;        // opaque while loading: the TV picture must not show through
         private readonly View barA, barB;      // black bars where the video does not cover the screen (4:3, 21:9)
@@ -124,6 +129,17 @@ namespace OmegaTube.Ui
         private DateTime toastUntil;
         private long pendingSeekMs = -1;   // accumulated target while the user holds Left/Right
         private DateTime pendingSeekAt;
+        private const double SeekSettleS = 0.6;   // the accumulated seek is issued once no key came for this long
+        private int seekDirection;                // of the current run of presses (a held key repeats)
+        private DateTime seekRunStart, seekLastPress;
+        private int seekMultiplier = 1;           // of the last step, shown next to the time while above 1
+        private List<Chapter> chapters = new List<Chapter>();
+        private readonly List<View> chapterGaps = new List<View>();
+        private const int ChapterGap = 4;         // px cut out of the seek bar where a chapter starts
+        private FeedRow chapterRow;               // above the suggestions, only when the video has chapters
+        private int ChaptersH => chapterRow != null ? Theme.RowHeight : 0;   // what it pushes the rows below down by
+        private bool HasChapters => chapterRow != null && chapterRow.Count > 0;
+        private bool HasSuggestions => suggestions != null && suggestions.Count > 0;
         private NativeCore.PlayerStats stats;
         private List<SkipSegment> segments = new List<SkipSegment>();
         private SkipSegment offered;       // manual segment currently offered with the skip button
@@ -219,7 +235,7 @@ namespace OmegaTube.Ui
             // screen, under the suggestions row, the bottom one's darkest shade continues.
             chrome.Add(new ImageView { ResourceUrl = Theme.Image("scrim_top"), Size = new Size(1920, 200) });
             chrome.Add(new ImageView { ResourceUrl = Theme.Image("scrim_bottom"), Size = new Size(1920, 620), Position = new Position(0, 460) });
-            var under = Widgets.Box(new Color(0, 0, 0, 0.8f), 1920, ChromeLift);
+            under = Widgets.Box(new Color(0, 0, 0, 0.8f), 1920, ChromeLift);
             under.PositionY = 1080;
             chrome.Add(under);
 
@@ -271,6 +287,11 @@ namespace OmegaTube.Ui
             durationLabel.Position = new Position(ProgressX + ProgressWidth - 300, TrackY + 22);
             durationLabel.HorizontalAlignment = HorizontalAlignment.End;
             chrome.Add(durationLabel);
+            // The chapter under the playhead (or under the seek target while seeking), between the two times.
+            chapterLabel = Widgets.Label("", Theme.Player.SmallSize + 2, Theme.Player.Text, ProgressWidth - 2 * 400);
+            chapterLabel.Position = new Position(ProgressX + 400, TrackY + 22);
+            chapterLabel.HorizontalAlignment = HorizontalAlignment.Center;
+            chrome.Add(chapterLabel);
 
             int x = ProgressX;
             AddButton(Action.Restart, "restart", ref x);
@@ -718,6 +739,16 @@ namespace OmegaTube.Ui
                 return;
             }
             details = d;
+            // A single chapter cuts nothing: YouTube shows none either.
+            chapters = d.Chapters.Count > 1 ? d.Chapters : new List<Chapter>();
+            if (chapters.Count > 0 && !live)
+            {
+                await AddChapterRow();
+                if (closing)
+                {
+                    return;
+                }
+            }
             if (d.ChannelId.Length == 0)
             {
                 d.ChannelId = info.ChannelId ?? "";   // videoDetails.channelId from the player answer
@@ -893,7 +924,7 @@ namespace OmegaTube.Ui
                               c => YouTube.Playlist(item.Id, item.PlaylistId), 1920 - 40)
                 : new FeedRow(T("Suggested videos"), c => YouTube.Related(item.Id), 1920 - 40);
             // Set on the row itself: an initializer on the conditional above would apply to its last branch only.
-            suggestions.Position = new Position(40, SuggestionsY);
+            suggestions.Position = new Position(40, SuggestionsY + ChaptersH);
             chrome.Add(suggestions);
             await suggestions.Load();
         }
@@ -1046,7 +1077,7 @@ namespace OmegaTube.Ui
                     LocalStore.SavePosition(item.Id, stats.PositionMs, stats.DurationMs);
                 }
             }
-            if (pendingSeekMs >= 0 && (now - pendingSeekAt).TotalMilliseconds > 600)
+            if (pendingSeekMs >= 0 && (now - pendingSeekAt).TotalSeconds > SeekSettleS)
             {
                 CommitSeek();
             }
@@ -1204,6 +1235,7 @@ namespace OmegaTube.Ui
                 playhead.PositionX = ProgressX + ProgressWidth - PlayheadSize / 2;
                 timeLabel.Text = "● EN DIRECT";
                 durationLabel.Text = "";
+                chapterLabel.Text = "";
                 return;
             }
             long pos = pendingSeekMs >= 0 ? pendingSeekMs : stats.PositionMs;
@@ -1211,8 +1243,11 @@ namespace OmegaTube.Ui
             float fill = (float)(ProgressWidth * Math.Min(1.0, pos / (double)dur));
             progressFill.SizeWidth = fill;
             playhead.PositionX = ProgressX + fill - PlayheadSize / 2;
-            timeLabel.Text = pendingSeekMs >= 0 ? $"{Format(pos)}   ({SignedSeconds(pendingSeekMs - stats.PositionMs)})" : Format(pos);
+            string speed = seekMultiplier > 1 ? $"  ×{seekMultiplier}" : "";
+            timeLabel.Text = pendingSeekMs >= 0 ? $"{Format(pos)}   ({SignedSeconds(pendingSeekMs - stats.PositionMs)}){speed}" : Format(pos);
             durationLabel.Text = Format(stats.DurationMs);
+            int chapter = ChapterAt(pos);
+            chapterLabel.Text = chapter >= 0 ? chapters[chapter].Title : "";
             if (focus == Focus.Buttons)
             {
                 UpdateTooltip();
@@ -1368,7 +1403,7 @@ namespace OmegaTube.Ui
                     captionLabel.Show();
                 }
             }
-            captionLabel.PositionY = chrome.Visibility && focus != Focus.Hidden && focus != Focus.Suggestions
+            captionLabel.PositionY = chrome.Visibility && focus != Focus.Hidden && focus != Focus.Suggestions && focus != Focus.Chapters
                 ? CaptionBottomChrome : CaptionBottomFree;
         }
 
@@ -1487,6 +1522,7 @@ namespace OmegaTube.Ui
         // Coloured marks for the SponsorBlock segments on the seek bar.
         private void DrawMarks()
         {
+            DrawChapterGaps();
             if (marksDrawn || stats.DurationMs <= 0 || segments.Count == 0)
             {
                 return;
@@ -1500,6 +1536,126 @@ namespace OmegaTube.Ui
                 track.Add(new View { BackgroundColor = cat?.Color ?? Theme.Player.Text, Position = new Position(x, 0), Size = new Size(w, 6) });
             }
             progressFill.RaiseToTop();
+            foreach (View gap in chapterGaps)
+            {
+                gap.RaiseToTop();   // the cuts stay visible over the segments and the played part
+            }
+        }
+
+        // The seek bar cut where each chapter starts (the first one starts the bar), like YouTube's.
+        private void DrawChapterGaps()
+        {
+            if (chapterGaps.Count > 0 || chapters.Count < 2 || stats.DurationMs <= 0)
+            {
+                return;
+            }
+            foreach (Chapter c in chapters)
+            {
+                if (c.StartMs <= 0 || c.StartMs >= stats.DurationMs)
+                {
+                    continue;
+                }
+                float x = (float)(ProgressWidth * c.StartMs / (double)stats.DurationMs) - ChapterGap / 2f;
+                var gap = new View
+                {
+                    BackgroundColor = new Color(0, 0, 0, 0.85f),
+                    Position = new Position(x, 0),
+                    Size = new Size(ChapterGap, track.SizeHeight),
+                };
+                track.Add(gap);
+                chapterGaps.Add(gap);
+            }
+        }
+
+        // The chapters as a row of cards, like the suggestions and just above them (which move down to make room).
+        // A card is the chapter's still, its title and where it starts; its id is the video's plus the index, so
+        // the cards are told apart and show no watch progress.
+        private async Task AddChapterRow()
+        {
+            List<string> stills = await ChapterStills();
+            if (closing)
+            {
+                return;
+            }
+            var cards = new List<VideoItem>();
+            for (int i = 0; i < chapters.Count; i++)
+            {
+                Chapter c = chapters[i];
+                cards.Add(new VideoItem
+                {
+                    Id = item.Id + "#" + i, Title = c.Title, Channel = "", Published = "", Duration = Format(c.StartMs),
+                    Thumbnail = stills[i] ?? item.Thumbnail,
+                });
+            }
+            chapterRow = new FeedRow(T("Chapters"), cont => Task.FromResult(new FeedPage()), 1920 - 40);
+            chapterRow.Position = new Position(40, SuggestionsY);
+            chrome.Add(chapterRow);
+            chapterRow.Seed(cards, "");
+            chrome.SizeHeight = 1080 + ChromeLift + ChaptersH;
+            under.SizeHeight = ChromeLift + ChaptersH;
+            if (suggestions != null)
+            {
+                suggestions.PositionY = SuggestionsY + ChaptersH;
+            }
+            section.PositionY = SectionY + ChaptersH;
+            if (focus == Focus.Suggestions || focus == Focus.Section)
+            {
+                ShowChrome(Focus.Hidden);   // already down there: keep the same row in view
+            }
+        }
+
+        // The chapters' stills as local files (null: none, the card shows the video's thumbnail). YouTube serves them
+        // at signed addresses, as WebP to the core's web client, which the TV's image loader does not draw: the core
+        // fetches each one into the cache and decodes a WebP to BMP. Other videos' stills go first.
+        private async Task<List<string>> ChapterStills()
+        {
+            string dir = Tizen.Applications.Application.Current.DirectoryInfo.Cache;
+            string prefix = "chapter-" + item.Id + "-";
+            var list = new List<Chapter>(chapters);
+            return await Task.Run(() =>
+            {
+                try
+                {
+                    foreach (FileInfo f in new DirectoryInfo(dir).GetFiles("chapter-*"))
+                    {
+                        if (!f.Name.StartsWith(prefix, StringComparison.Ordinal))
+                        {
+                            f.Delete();
+                        }
+                    }
+                }
+                catch (Exception e)
+                {
+                    Tizen.Log.Warn("OmegaTube", "chapter stills cleanup: " + e.Message);
+                }
+                var paths = new string[list.Count];
+                Parallel.For(0, list.Count, new ParallelOptions { MaxDegreeOfParallelism = 4 }, i =>
+                {
+                    if (list[i].Thumbnail.Length == 0)
+                    {
+                        return;
+                    }
+                    object res = YouTube.Call(NativeCore.FetchImage(list[i].Thumbnail, System.IO.Path.Combine(dir, prefix + i)));
+                    string path = Util.Json.Str(res, "path", null);
+                    if (path == null)
+                    {
+                        Tizen.Log.Warn("OmegaTube", "chapter still " + i + ": " + Util.Json.Str(res, "error", "?"));
+                    }
+                    paths[i] = path;
+                });
+                return new List<string>(paths);
+            });
+        }
+
+        // Index of the chapter playing at `ms`, -1 without chapters.
+        private int ChapterAt(long ms)
+        {
+            int at = -1;
+            for (int i = 0; i < chapters.Count && chapters[i].StartMs <= ms; i++)
+            {
+                at = i;
+            }
+            return chapters.Count > 0 ? Math.Max(0, at) : -1;
         }
 
         // ---------------------------------------------------------------- chrome & focus
@@ -1518,11 +1674,13 @@ namespace OmegaTube.Ui
                 section.Begin();   // the comments load once the user heads down there
             }
             section.SetFocused(focus == Focus.Section);
-            float lift = focus == Focus.Suggestions ? -ChromeLift
-                       : focus == Focus.Section ? -(SectionY - SectionScreenY) - section.Scroll : 0;
+            float lift = focus == Focus.Chapters ? -ChromeLift
+                       : focus == Focus.Suggestions ? -ChromeLift - ChaptersH
+                       : focus == Focus.Section ? -(SectionY + ChaptersH - SectionScreenY) - section.Scroll : 0;
             slide = Widgets.Slide(chrome, 0, lift, slide, 220);
             RefreshButtons();
             suggestions?.SetFocused(focus == Focus.Suggestions);
+            chapterRow?.SetFocused(focus == Focus.Chapters);
             // Focused seek bar: bigger playhead and a thicker track.
             RefreshChips();
             UpdateStall();
@@ -1530,6 +1688,10 @@ namespace OmegaTube.Ui
             playhead.Scale = onTimeline ? new Vector3(1.6f, 1.6f, 1f) : Vector3.One;
             track.SizeHeight = onTimeline ? 10 : 6;
             progressFill.SizeHeight = track.SizeHeight;
+            foreach (View gap in chapterGaps)
+            {
+                gap.SizeHeight = track.SizeHeight;
+            }
             UpdateChrome(DateTime.Now);
         }
 
@@ -1541,6 +1703,7 @@ namespace OmegaTube.Ui
             UpdateStall();
             tooltip.Hide();
             suggestions?.SetFocused(false);
+            chapterRow?.SetFocused(false);
             section.SetFocused(false);
             SyncSkipPill();
         }
@@ -1653,6 +1816,35 @@ namespace OmegaTube.Ui
                 }
                 return true;
             }
+            // ⏪ ⏩ seek like ◀ ▶ on the seek bar; ⏮ ⏭ jump between chapters (or restart / next video without any).
+            bool seekKey = key == "XF86AudioRewind" || key == "XF86AudioForward";
+            bool chapterKey = key == "XF86AudioPrev" || key == "XF86AudioNext";
+            if ((seekKey || chapterKey) && focus != Focus.Panel && focus != Focus.UpNext)
+            {
+                int direction = key == "XF86AudioRewind" || key == "XF86AudioPrev" ? -1 : 1;
+                if (chapterKey && chapters.Count == 0)
+                {
+                    Activate(direction < 0 ? Action.Restart : Action.Next);
+                    return true;
+                }
+                if (live || ended)
+                {
+                    return true;
+                }
+                if (seekKey)
+                {
+                    SeekBy(direction);
+                }
+                else
+                {
+                    JumpChapter(direction);
+                }
+                if (focus == Focus.Hidden || focus == Focus.Timeline || focus == Focus.Actions || focus == Focus.Buttons)
+                {
+                    ShowChrome(Focus.Timeline);
+                }
+                return true;
+            }
             switch (focus)
             {
                 case Focus.Hidden:
@@ -1674,6 +1866,11 @@ namespace OmegaTube.Ui
                     {
                         SeekBy(key == "Left" ? -1 : 1);
                         ShowChrome(Focus.Timeline);
+                    }
+                    else if (key == "Down" && HasChapters)
+                    {
+                        FocusChapters();
+                        ShowChrome(Focus.Hidden);
                     }
                     else if (key == "Down")
                     {
@@ -1771,7 +1968,14 @@ namespace OmegaTube.Ui
                             }
                             break;
                         case "Down":
-                            focus = suggestions != null && suggestions.Count > 0 ? Focus.Suggestions : Focus.Section;
+                            if (HasChapters)
+                            {
+                                FocusChapters();
+                            }
+                            else
+                            {
+                                focus = HasSuggestions ? Focus.Suggestions : Focus.Section;
+                            }
                             break;
                         case "Up":
                             focus = live ? Focus.Actions : Focus.Timeline;
@@ -1807,6 +2011,43 @@ namespace OmegaTube.Ui
                             focus = Focus.Section;
                             break;
                         case "Up":
+                            if (HasChapters)
+                            {
+                                focus = Focus.Chapters;
+                            }
+                            else
+                            {
+                                focus = Focus.Buttons;
+                            }
+                            break;
+                        case "XF86Back":
+                        case "Escape":
+                            focus = Focus.Buttons;
+                            break;
+                    }
+                    ShowChrome(Focus.Hidden);
+                    return true;
+
+                case Focus.Chapters:
+                    switch (key)
+                    {
+                        case "Left":
+                            chapterRow.Move(-1);
+                            break;
+                        case "Right":
+                            chapterRow.Move(1);
+                            break;
+                        case "Return":
+                            // Plays from there, with the seek bar in view to show where it landed.
+                            pendingSeekMs = -1;
+                            seekMultiplier = 1;
+                            Seek(chapters[chapterRow.FocusIndex].StartMs);
+                            focus = Focus.Timeline;
+                            break;
+                        case "Down":
+                            focus = HasSuggestions ? Focus.Suggestions : Focus.Section;
+                            break;
+                        case "Up":
                         case "XF86Back":
                         case "Escape":
                             focus = Focus.Buttons;
@@ -1819,8 +2060,14 @@ namespace OmegaTube.Ui
                     if (!section.Key(key))
                     {
                         // Up from the description: back to the suggestions; Back: to the controls.
-                        bool up = key == "Up" && suggestions != null && suggestions.Count > 0;
-                        focus = up ? Focus.Suggestions : Focus.Buttons;
+                        bool up = key == "Up";
+                        focus = up && HasSuggestions ? Focus.Suggestions
+                              : up && HasChapters ? Focus.Chapters
+                              : Focus.Buttons;
+                        if (focus == Focus.Chapters)
+                        {
+                            FocusChapters();
+                        }
                     }
                     ShowChrome(Focus.Hidden);
                     return true;
@@ -2176,6 +2423,63 @@ namespace OmegaTube.Ui
             }
         }
 
+        // How far one press moves. A run of presses the same way (a held key auto-repeats) speeds up with time:
+        // ×1 the first 1.5 s, then ×2, ×4 from 3 s, ×8 from 5 s at most — 10 s steps become 1:20. The step never
+        // exceeds 1/30 of the video, so a short clip stays at the plain step and a two-hour podcast still crosses
+        // in a reasonable time.
+        private long SeekStep(int direction, DateTime now)
+        {
+            if (direction != seekDirection || (now - seekLastPress).TotalSeconds > SeekSettleS)
+            {
+                seekDirection = direction;
+                seekRunStart = now;
+            }
+            seekLastPress = now;
+            double held = (now - seekRunStart).TotalSeconds;
+            int multiplier = held < 1.5 ? 1 : held < 3 ? 2 : held < 5 ? 4 : 8;
+            long step = App.Config.Player.SeekStepSeconds * 1000L;
+            long cap = Math.Max(step, stats.DurationMs / 30);
+            seekMultiplier = (int)Math.Max(1, Math.Min(step * multiplier, cap) / step);
+            return step * seekMultiplier;
+        }
+
+        // The chapter row takes the focus on the chapter playing now.
+        private void FocusChapters()
+        {
+            focus = Focus.Chapters;
+            int i = ChapterAt(stats.PositionMs);
+            if (i >= 0 && i < chapterRow.Count)
+            {
+                chapterRow.FocusAt(i);
+            }
+        }
+
+        // ⏮ ⏭: to the start of the next chapter, or back to the start of this one (the one before when within
+        // 3 s of it, like a music player). Presses accumulate on the pending target as ◀ ▶ do.
+        private void JumpChapter(int direction)
+        {
+            long basePos = pendingSeekMs >= 0 ? pendingSeekMs : stats.PositionMs;
+            int i = ChapterAt(basePos);
+            long target;
+            if (direction > 0)
+            {
+                if (i + 1 >= chapters.Count)
+                {
+                    return;   // in the last chapter: nothing after it
+                }
+                target = chapters[i + 1].StartMs;
+            }
+            else
+            {
+                bool nearStart = basePos - chapters[i].StartMs < 3000;
+                target = nearStart && i > 0 ? chapters[i - 1].StartMs : chapters[i].StartMs;
+            }
+            seekMultiplier = 1;
+            pendingSeekMs = Math.Max(0, Math.Min(target, Math.Max(0, stats.DurationMs - 1000)));
+            pendingSeekAt = DateTime.Now;
+            UpdateChrome(DateTime.Now);
+        }
+
         // Repeated presses accumulate; the seek is issued once the user stops.
         private void SeekBy(int direction)
         {
@@ -2188,17 +2492,19 @@ namespace OmegaTube.Ui
             {
                 return;
             }
-            int step = App.Config.Player.SeekStepSeconds * 1000 * direction;
+            DateTime now = DateTime.Now;
+            long step = SeekStep(direction, now) * direction;
             long basePos = pendingSeekMs >= 0 ? pendingSeekMs : stats.PositionMs;
             pendingSeekMs = Math.Max(0, Math.Min(basePos + step, Math.Max(0, stats.DurationMs - 1000)));
-            pendingSeekAt = DateTime.Now;
-            UpdateChrome(DateTime.Now);
+            pendingSeekAt = now;
+            UpdateChrome(now);
         }
 
         private void CommitSeek()
         {
             long target = pendingSeekMs;
             pendingSeekMs = -1;
+            seekMultiplier = 1;
             Seek(target);
         }
 
