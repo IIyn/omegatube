@@ -201,7 +201,7 @@ namespace OmegaTube.Ui
 
             if (!string.IsNullOrEmpty(Item.Thumbnail))
             {
-                Widgets.MaskedImage(thumb, Item.Thumbnail, Theme.ImagePath(spec.Mask));
+                Widgets.MaskedImage(thumb, Data.Thumbs.Url(Item.Thumbnail, width), Theme.ImagePath(spec.Mask));
             }
         }
 
