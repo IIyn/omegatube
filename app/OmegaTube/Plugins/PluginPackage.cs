@@ -388,7 +388,10 @@ namespace OmegaTube.Plugins
                     string baseName = Json.Str(o, "base", t.Cards.ContainsKey(kv.Key) ? kv.Key : "classic");
                     CardSpec c = BuiltInCard(baseName) ?? CardSpec.Classic();
                     string info = Choice(o, "info", c.Info.ToString().ToLowerInvariant(), new[] { "box", "overlay", "none" }, where);
-                    c.Info = info == "overlay" ? CardInfoStyle.Overlay : info == "none" ? CardInfoStyle.None : CardInfoStyle.Box;
+                    c.Info = info == "overlay" ? CardInfoStyle.Overlay
+                           : info == "none" ? CardInfoStyle.None
+                           : info == "lines" ? CardInfoStyle.Lines
+                           : CardInfoStyle.Box;
                     c.FocusScale = Float(o, "focusScale", c.FocusScale, 1f, 1.2f, where);
                     c.Mask = Image(o, "mask", c.Mask, where: where);
                     c.Shadow = Image(o, "shadow", c.Shadow, allowNone: true, where: where);

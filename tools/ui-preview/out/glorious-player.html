@@ -1,0 +1,34 @@
+<!doctype html><meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; }
+  html,body { margin:0; padding:0; background:#000; width:1920px; height:1080px;
+               overflow:hidden; font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;
+               color:#f1f1f1; -webkit-font-smoothing:antialiased; }
+  .rail { position:absolute; left:0; top:0; height:1080px; background:#0b0b0b; padding-top:40px;
+           display:flex; flex-direction:column; align-items:center; gap:34px; }
+  .navitem { height:44px; border-radius:12px; background:#2a2a2a; }
+  .card { position:relative; }
+  .row { position:absolute; display:flex; align-items:flex-start; }
+  .thumb { position:relative; overflow:hidden; }
+  .pill { position:absolute; right:8px; bottom:10px; padding:1px 6px; border-radius:4px; color:#fff; }
+  .progress { position:absolute; left:0; bottom:0; height:5px; background:#e52d27; }
+  .title { display:-webkit-box; -webkit-box-orient:vertical; overflow:hidden; }
+  .meta { color:#aaa; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .channel { color:#c9c9c9; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .views { color:#aaa; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .info { border-radius:0 0 14px 14px; padding:8px 12px; }
+  .overlay { background:rgba(20,20,20,.92); border-radius:10px; padding:8px 10px; }
+  .under { padding:12px 14px 0 14px; }
+  .hud { position:absolute; left:150px; top:18px; font-size:20px; color:#888;
+          letter-spacing:.3px; }
+  .heading { position:absolute; color:#f1f1f1; font-weight:500; }
+  .videoband { position:absolute; left:0; width:1920px; background:#101010; }
+  .ctrl { position:absolute; background:#222; border-radius:4px; }
+  .sectionband { position:absolute; left:115px; width:1200px; height:40px;
+                  background:#2a2a2a; border-radius:8px; }
+</style>
+<div class="hud">glorious · player · 4 a row
+· card 330x229 · thumb 330x185
+ · gap 30 · row 374 · strip 64 · rail 110</div>
+<div class="rail" style="width:110px;background:#0b0b0b"><div class="navitem" style="width:82px;background:#3a3a3a"></div><div class="navitem" style="width:82px"></div><div class="navitem" style="width:82px"></div><div class="navitem" style="width:82px"></div><div class="navitem" style="width:82px"></div><div class="navitem" style="width:82px"></div></div>
+<div class="videoband" style="top:0;height:1080px"></div><div class="ctrl" style="top:50px;left:80px;width:900px;height:40px"></div><div class="ctrl" style="top:272px;left:80px;width:1760px;height:6px"></div><div class="ctrl" style="top:350px;left:80px;width:72px;height:72px;border-radius:36px"></div><div class="ctrl" style="top:350px;left:180px;width:72px;height:72px;border-radius:36px"></div><div class="ctrl" style="top:350px;left:280px;width:72px;height:72px;border-radius:36px"></div><div class="ctrl" style="top:350px;left:380px;width:72px;height:72px;border-radius:36px"></div><div class="heading" style="top:570px;left:40px;font-size:30px">Suggested videos</div><div class="row" style="top:634px;left:115px;gap:30px"><div class="card" style="width:352px;height:302px;transform:scale(1.1);transform-origin:center;z-index:9"><div class="thumb" style="width:352px;height:198px;border-radius:14px;background:linear-gradient(135deg,hsl(58 40% 32%),hsl(58 30% 18%));"><div class="pill" style="background:rgba(0,0,0,.82);font-size:17px">18:24</div><div class="progress" style="width:147px"></div></div><div class="info" style="width:352px;height:104px;background:#e3e3e3"><div style="color:#2a2a2a"><div class="title" style="font-size:24px;line-height:1.45;-webkit-line-clamp:2">Building a Tizen app from scratch — toolchain, signing and the first install</div></div><div style="color:#2a2a2a;margin-top:2px"><div class="meta" style="font-size:19px;line-height:1.45">Open Screen Lab • 412K views • 3 days ago</div></div></div></div><div class="card" style="width:352px;height:302px;transform:scale(1);transform-origin:center;z-index:1"><div class="thumb" style="width:352px;height:198px;border-radius:14px;background:linear-gradient(135deg,hsl(285 40% 32%),hsl(285 30% 18%));"><div class="pill" style="background:rgba(0,0,0,.82);font-size:17px">9:07</div></div><div class="info" style="width:352px;height:104px;background:#1f1f1f"><div style="color:#f1f1f1"><div class="title" style="font-size:24px;line-height:1.45;-webkit-line-clamp:2">Why your TV remote feels laggy (and what the input stack actually does)</div></div><div style="color:#aaaaaa;margin-top:2px"><div class="meta" style="font-size:19px;line-height:1.45">Input Lag Diaries • 1.2M views • 2 weeks ago</div></div></div></div><div class="card" style="width:352px;height:302px;transform:scale(1);transform-origin:center;z-index:1"><div class="thumb" style="width:352px;height:198px;border-radius:14px;background:linear-gradient(135deg,hsl(49 40% 32%),hsl(49 30% 18%));"><div class="pill" style="background:rgba(0,0,0,.82);font-size:17px">1:31:12</div></div><div class="info" style="width:352px;height:104px;background:#1f1f1f"><div style="color:#f1f1f1"><div class="title" style="font-size:24px;line-height:1.45;-webkit-line-clamp:2">SPONSORED — this video is 90 minutes long</div></div><div style="color:#aaaaaa;margin-top:2px"><div class="meta" style="font-size:19px;line-height:1.45">Long Form • 88 views • 1 hour ago</div></div></div></div><div class="card" style="width:352px;height:302px;transform:scale(1);transform-origin:center;z-index:1"><div class="thumb" style="width:352px;height:198px;border-radius:14px;background:linear-gradient(135deg,hsl(69 40% 32%),hsl(69 30% 18%));"><div class="pill" style="background:rgba(0,0,0,.82);font-size:17px">12:41</div><div class="progress" style="width:352px"></div></div><div class="info" style="width:352px;height:104px;background:#1f1f1f"><div style="color:#f1f1f1"><div class="title" style="font-size:24px;line-height:1.45;-webkit-line-clamp:2">Native vs web playback on smart TVs: a measured comparison</div></div><div style="color:#aaaaaa;margin-top:2px"><div class="meta" style="font-size:19px;line-height:1.45">Frame Budget • 77K views • 5 days ago</div></div></div></div></div><div class="sectionband" style="top:1040px"></div>

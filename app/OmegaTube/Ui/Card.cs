@@ -26,15 +26,17 @@ namespace OmegaTube.Ui
 
         public const int MetaRowH = 44;   // Overlay: the meta line under the thumbnail
         private static readonly Color BadgeText = new Color(0.945f, 0.945f, 0.945f, 1f);   // Omega's text, on the dark badge
-        private const int InfoInset = 8, InfoHeight = 54, TitlePad = 14;
+        private const int InfoInset = 8, InfoHeight = 54, TitlePad = 14, LinesPad = 14;
         private const int MarqueePauseMs = 1100, MarqueePxPerSec = 70;
 
         private readonly int width, thumbH;
         private readonly CardSpec spec;
         private bool TextLess => spec.Info == CardInfoStyle.None;
         private bool Boxed => spec.Info == CardInfoStyle.Box;
+        private bool Lined => spec.Info == CardInfoStyle.Lines;
         private readonly ImageView thumb;
         private readonly ImageView info;   // classic: the box under the thumbnail; glass: the title panel on it
+        private TextLabel channel;         // Lines only: the channel on its own line
         private readonly View infoTopPatch;
         private readonly View progress;
         private View ring;                 // hairline outline of the focused card
@@ -162,6 +164,28 @@ namespace OmegaTube.Ui
                     FadeInfo(true);   // focused before it was filled (the first card of a row): show what it has now
                 }
             }
+            else if (Lined)
+            {
+                // Lines (Tube): the title on two lines, the channel, then the views and age — all on the page colour,
+                // always visible, because there is no box to light up. The focus is the outline and the scale. The title
+                // box must clear two real line boxes or NUI ellipsises on the first line (its line height is ~1.45x).
+                float titleSize = spec.LinesTitleSize > 0 ? spec.LinesTitleSize : Theme.BodySize;
+                float subSize = spec.LinesSubSize > 0 ? spec.LinesSubSize : Theme.SmallSize;
+                int titleH = (int)(titleSize * 1.45f) * 2;
+                int subH = (int)(subSize * 1.45f);
+                title = Widgets.Label(Item.Title, titleSize, Theme.Text, width - 2 * LinesPad, titleH);
+                title.MultiLine = true;
+                title.Position = new Position(LinesPad, thumbH + 12);
+                Add(title);
+
+                channel = Widgets.Label(Item.Channel, subSize, Theme.TextDim, width - 2 * LinesPad);
+                channel.Position = new Position(LinesPad, thumbH + 12 + titleH + 4);
+                Add(channel);
+
+                meta = Widgets.Label(ViewsLine(Item), subSize, Theme.TextDim, width - 2 * LinesPad);
+                meta.Position = new Position(LinesPad, thumbH + 12 + titleH + 4 + subH);
+                Add(meta);
+            }
             else if (Boxed)
             {
                 title = Widgets.Label(Item.Title, Theme.BodySize, Theme.Text, width - 24, 62);
@@ -188,7 +212,15 @@ namespace OmegaTube.Ui
             if (Filled && !TextLess)
             {
                 title.Text = item.Title;
-                meta.Text = MetaLine(item);
+                if (channel != null)
+                {
+                    channel.Text = item.Channel;
+                    meta.Text = ViewsLine(item);
+                }
+                else
+                {
+                    meta.Text = MetaLine(item);
+                }
                 DropMarquee();   // measured for the old title
             }
             UpdateProgress();
@@ -207,6 +239,17 @@ namespace OmegaTube.Ui
                 line += " • " + item.Published;
             }
             return line;
+        }
+
+        // Lines: the views and the age alone (the channel has its own line).
+        private static string ViewsLine(VideoItem item)
+        {
+            string views = item.Live ? Watching(item.Views) : Views(item.Views);
+            if (string.IsNullOrEmpty(item.Published))
+            {
+                return views;
+            }
+            return views.Length == 0 ? item.Published : views + " • " + item.Published;
         }
 
         public void UpdateProgress()
