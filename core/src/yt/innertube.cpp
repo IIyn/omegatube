@@ -173,6 +173,13 @@ void parse_playlist_video(const json& v, Feed& out) {
     out.items.push_back(std::move(item));
 }
 
+// A tile line item that only separates the others: "•", " • ", or (2026-12 layout) blanks.
+bool is_separator(std::string text) {
+    for (const char* blank : {" ", "\xC2\xA0"})  // spaces, no-break spaces
+        for (size_t at; (at = text.find(blank)) != std::string::npos;) text.erase(at, strlen(blank));
+    return text.empty() || text == "\xE2\x80\xA2";
+}
+
 // TV client layout (as in SmartTube's TileItem / ytps5): id in onSelectCommand.watchEndpoint, title in
 // metadata.tileMetadataRenderer, thumbnail and duration in header.tileHeaderRenderer.
 void parse_tile(const json& t, Feed& out) {
@@ -196,7 +203,7 @@ void parse_tile(const json& t, Feed& out) {
         for (const json& line : meta.value("lines", json::array()))
             for (const json& li : line.value("lineRenderer", json::object()).value("items", json::array())) {
                 std::string text = text_of(li.value("lineItemRenderer", json::object()).value("text", json::object()));
-                if (item.channel.empty() && !text.empty() && text != "\xE2\x80\xA2" && text != " \xE2\x80\xA2 ")
+                if (item.channel.empty() && !is_separator(text))
                     item.channel = text;
             }
         int best = -1;
@@ -227,12 +234,13 @@ void parse_tile(const json& t, Feed& out) {
     const json& header = t.value("header", json::object()).value("tileHeaderRenderer", json::object());
     item.title = text_of(meta.value("title", json::object()));
     if (item.title.empty()) return;
-    // lines[0]: channel • views • age (sometimes split over two lines); "•" separators are skipped.
+    // lines[0]: channel • views • age (sometimes split over two lines); separators are skipped. Since 2026-12 the
+    // separators are "   " items and views a bare "32K" after a PLAY_ARROW icon item (no text).
     std::vector<std::string> parts;
     for (const json& line : meta.value("lines", json::array()))
         for (const json& li : line.value("lineRenderer", json::object()).value("items", json::array())) {
             std::string text = text_of(li.value("lineItemRenderer", json::object()).value("text", json::object()));
-            if (!text.empty() && text != "\xE2\x80\xA2" && text != " \xE2\x80\xA2 ") parts.push_back(text);
+            if (!is_separator(text)) parts.push_back(text);
         }
     if (!parts.empty()) item.channel = parts[0];
     if (parts.size() > 1) item.views = parts[1];

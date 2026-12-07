@@ -211,9 +211,13 @@ int main(int argc, char** argv) {
             omega::yt::Feed feed;
             ok = !token.empty() && client.browse(argv[2], "", token, feed, error);
             if (ok) printf("%zu items parsed\n", feed.items.size());
-            for (const auto& sh : feed.shelves)
+            for (const auto& sh : feed.shelves) {
                 printf("  shelf '%s': %zu items, continuation %s\n", sh.title.c_str(), sh.items.size(),
                        sh.continuation.empty() ? "none" : "yes");
+                for (const auto& it : sh.items)
+                    printf("    %s | %s | %s | %s | %s\n", it.video_id.c_str(), it.title.c_str(), it.channel.c_str(),
+                           it.views.c_str(), it.published.c_str());
+            }
             if (ok && !feed.shelves.empty()) printf("  page continuation %s\n", feed.continuation.empty() ? "none" : "yes");
         }
         if (!client.last_response().empty()) {

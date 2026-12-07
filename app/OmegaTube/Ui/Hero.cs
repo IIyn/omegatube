@@ -394,7 +394,7 @@ namespace OmegaTube.Ui
         {
             var parts = new List<string>();
             if (!string.IsNullOrEmpty(item.Channel)) parts.Add(item.Channel);
-            if (!string.IsNullOrEmpty(item.Views)) parts.Add(item.Views);
+            if (!string.IsNullOrEmpty(item.Views)) parts.Add(Card.ViewsText(item.Views));
             if (!string.IsNullOrEmpty(item.Published)) parts.Add(item.Published);
             return string.Join("   ·   ", parts);
         }

@@ -587,7 +587,7 @@ namespace OmegaTube.Ui
             string views = FormatViews(info.Views);
             if (views.Length == 0)
             {
-                views = item.Views ?? "";
+                views = string.IsNullOrEmpty(item.Views) ? "" : Card.ViewsText(item.Views);
             }
             string date = details != null && details.Date.Length > 0 ? details.Date : item.Published ?? "";
             return views.Length > 0 && date.Length > 0 ? views + "  •  " + date : views + date;
