@@ -114,6 +114,7 @@ OMEGA_API void omega_player_destroy(omega_player* player);
 // Results are malloc'ed UTF-8 JSON strings to release with omega_free():
 //   search:  {"items":[{"id","title","channel","duration","views","published","thumbnail","live"}],
 //             "continuation":"..."}  or {"error":"..."}
+//            views: the view count (live: viewers) as a number, -1 when unknown; the app words it.
 //   suggest: {"suggestions":["..."]} or {"error":"..."}
 OMEGA_API char* omega_yt_search(const char* query, const char* continuation);
 OMEGA_API char* omega_yt_suggest(const char* query);

@@ -8,7 +8,8 @@ namespace OmegaTube.Data
 {
     public class VideoItem
     {
-        public string Id, Title, Channel, Duration, Views, Published, Thumbnail;
+        public string Id, Title, Channel, Duration, Published, Thumbnail;
+        public long Views = -1;   // view count (live: viewers), -1 when unknown; worded by I18n.Views / Watching
         public string Preview = "";   // animated-preview WebP (richThumbnail), empty when none
         public bool Live;
         public int WatchedPercent;   // account progress reported by YouTube (0 when unknown)
@@ -29,7 +30,7 @@ namespace OmegaTube.Data
 
         public VideoItem ToItem(string playlistId = "") => new VideoItem
         {
-            Id = Id, Title = Title, Channel = Artist, Duration = "", Views = "", Published = "",
+            Id = Id, Title = Title, Channel = Artist, Duration = "", Published = "",
             Thumbnail = "https://i.ytimg.com/vi/" + Id + "/mqdefault.jpg", PlaylistId = playlistId ?? "",
         };
     }
@@ -416,7 +417,7 @@ namespace OmegaTube.Data
                     Title = Json.Str(o, "title"),
                     Channel = Json.Str(o, "channel"),
                     Duration = Json.Str(o, "duration"),
-                    Views = Json.Str(o, "views"),
+                    Views = (long)Json.Num(o, "views", -1),   // a text in caches older than 1.7.2: unknown
                     Published = Json.Str(o, "published"),
                     Thumbnail = Json.Str(o, "thumbnail"),
                     Preview = Json.Str(o, "preview"),

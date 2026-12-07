@@ -33,7 +33,10 @@ struct Format {
 
 // One entry of a feed (search results, channel videos...).
 struct FeedItem {
-    std::string video_id, title, channel, duration, views, published, thumbnail;
+    std::string video_id, title, channel, duration, published, thumbnail;
+    // The view (live: viewer) count as YouTube writes it in the client language ("1,2 M de vues", "32K"): only
+    // read by the parsers; the app gets view_count(views_text) and words it itself.
+    std::string views_text;
     // Animated preview (richThumbnail.movingThumbnailRenderer): an animated WebP shown on hover where YouTube
     // offers one; empty otherwise.
     std::string preview;
@@ -45,6 +48,10 @@ struct FeedItem {
     int watched_percent = 0;  // account's progress as YouTube reports it (signed-in feeds)
     bool music = false;       // from YouTube Music: the app opens it in its music player
 };
+
+// "1,2 M de vues" -> 1200000, "32K" -> 32000, "12 тыс. просмотров" -> 12000, "1,234 views" -> 1234: the count
+// in a YouTube view / viewer text, in the client language (cfg::language()); -1 when there is none.
+int64_t view_count(const std::string& text);
 
 // A titled row of the TV home ("Recommandations", "Jeux vidéo"...); continuation = more items of that row.
 struct Shelf {

@@ -76,7 +76,7 @@ int main(int argc, char** argv) {
         }
         for (const auto& it : feed.items)
             printf("%s | %s | %s | %s | %s | %s%s%s\n", it.video_id.c_str(), it.title.c_str(), it.channel.c_str(),
-                   it.duration.c_str(), it.views.c_str(), it.published.c_str(),
+                   it.duration.c_str(), std::to_string(omega::yt::view_count(it.views_text)).c_str(), it.published.c_str(),
                    it.playlist_id.empty() ? "" : (" | " + it.kind + " ").c_str(), it.playlist_id.c_str());
         printf("%zu items, continuation %s\n", feed.items.size(), feed.continuation.empty() ? "none" : "yes");
         std::vector<std::string> sugg;
@@ -99,7 +99,7 @@ int main(int argc, char** argv) {
         }
         for (const auto& it : feed.items)
             printf("%s | %s | %s | %s | %s | %s%s%s\n", it.video_id.c_str(), it.title.c_str(), it.channel.c_str(),
-                   it.duration.c_str(), it.views.c_str(), it.published.c_str(),
+                   it.duration.c_str(), std::to_string(omega::yt::view_count(it.views_text)).c_str(), it.published.c_str(),
                    it.playlist_id.empty() ? "" : (" | " + it.kind + " ").c_str(), it.playlist_id.c_str());
         printf("%zu related%s\n", feed.items.size(), token.empty() ? " (anonymous)" : " (account)");
         return 0;
@@ -174,7 +174,7 @@ int main(int argc, char** argv) {
                    feed.continuation.empty() ? "none" : "yes");
             for (const auto& it : feed.items)
                 printf("  %s | %s | %s | %s | %s | %s\n", it.video_id.c_str(), it.title.c_str(), it.channel.c_str(),
-                       it.duration.c_str(), it.views.c_str(), it.published.c_str());
+                       it.duration.c_str(), std::to_string(omega::yt::view_count(it.views_text)).c_str(), it.published.c_str());
             cont = feed.continuation;
             if (cont.empty()) break;
         }
@@ -216,7 +216,7 @@ int main(int argc, char** argv) {
                        sh.continuation.empty() ? "none" : "yes");
                 for (const auto& it : sh.items)
                     printf("    %s | %s | %s | %s | %s\n", it.video_id.c_str(), it.title.c_str(), it.channel.c_str(),
-                           it.views.c_str(), it.published.c_str());
+                           std::to_string(omega::yt::view_count(it.views_text)).c_str(), it.published.c_str());
             }
             if (ok && !feed.shelves.empty()) printf("  page continuation %s\n", feed.continuation.empty() ? "none" : "yes");
         }
@@ -507,7 +507,7 @@ int main(int argc, char** argv) {
                header.avatar.c_str(), feed.items.size(), feed.continuation.empty() ? "none" : "yes");
         for (size_t i = 0; i < feed.items.size() && i < 8; ++i)
             printf("   %s | %s | %s | %s | %s | %s\n", feed.items[i].video_id.c_str(), feed.items[i].title.c_str(),
-                   feed.items[i].channel.c_str(), feed.items[i].duration.c_str(), feed.items[i].views.c_str(),
+                   feed.items[i].channel.c_str(), feed.items[i].duration.c_str(), std::to_string(omega::yt::view_count(feed.items[i].views_text)).c_str(),
                    feed.items[i].published.c_str());
         return feed.items.empty() ? 1 : 0;
     }
@@ -627,7 +627,7 @@ int main(int argc, char** argv) {
                        feed.highlights[i].channel.c_str());
             for (size_t i = 0; i < feed.items.size() && i < 8; ++i)
                 printf("   %s | %s | %s | %s | %s\n", feed.items[i].video_id.c_str(), feed.items[i].title.c_str(),
-                       feed.items[i].channel.c_str(), feed.items[i].duration.c_str(), feed.items[i].views.c_str());
+                       feed.items[i].channel.c_str(), feed.items[i].duration.c_str(), std::to_string(omega::yt::view_count(feed.items[i].views_text)).c_str());
         }
         return 0;
     }

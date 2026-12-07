@@ -194,25 +194,13 @@ namespace OmegaTube.Ui
             UpdateProgress();
         }
 
-        // The TV home tiles (2026-12) give a bare "32K" (an icon stood for the word): worded here, while
-        // "1.7K views" / "1,7 k vues" / "18 k spectateurs" (a word of two letters or more) are kept as they are.
-        public static string ViewsText(string views)
-        {
-            int run = 0;
-            foreach (char c in views)
-            {
-                run = char.IsLetter(c) ? run + 1 : 0;
-                if (run >= 2) return views;
-            }
-            return T("{0} views", views);
-        }
-
         private static string MetaLine(VideoItem item)
         {
             string line = item.Channel;
-            if (!string.IsNullOrEmpty(item.Views))
+            string views = item.Live ? Watching(item.Views) : Views(item.Views);
+            if (views.Length > 0)
             {
-                line += " • " + ViewsText(item.Views);
+                line += " • " + views;
             }
             if (!string.IsNullOrEmpty(item.Published))
             {

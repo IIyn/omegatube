@@ -248,6 +248,9 @@ namespace OmegaTube.Util
                 case int n:
                     sb.Append(n.ToString(CultureInfo.InvariantCulture));
                     break;
+                case long l:
+                    sb.Append(l.ToString(CultureInfo.InvariantCulture));
+                    break;
                 case Dictionary<string, object> obj:
                     sb.Append("{\n");
                     int k = 0;
