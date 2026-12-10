@@ -204,8 +204,8 @@ plugin tunes it. A new info style is a host PR, like a new rail mode.
 
 | `info` | what | used by |
 |---|---|---|
-| `box` | a box glued under the thumbnail: title on two lines, then the meta line; lit when focused | Omega |
-| `overlay` | focused: a dark title panel fades in on the thumbnail (long titles scroll), the meta line under it | Glorious rows 2+ (`glass`) |
+| `box` | a box glued under the thumbnail: title line, then the meta line; lit when focused | Omega |
+| `overlay` | focused: a dark title panel fades in on the thumbnail, the meta line under it | Glorious rows 2+ (`glass`) |
 | `none` | the thumbnail alone | Glorious featured row (`featured`) |
 | `lines` *(planned)* | title on two lines, channel, then views · age, on the page colour | Tube |
 
