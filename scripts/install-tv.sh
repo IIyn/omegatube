@@ -153,8 +153,13 @@ setup_certificate() {
       java_src="$WORK/SamsungCert.java"
       curl -fsSL -o "$java_src" "$RELEASE/SamsungCert.java"
     fi
-    local plugin cp
-    plugin=$(ls "$TIZEN_STUDIO"/tools/certificate-manager/plugins/org.tizen.common.cert_*.jar | head -n1)
+    local plugin="" cp jar
+    # Linux: tools/certificate-manager/plugins; macOS: inside the Certificate-manager.app bundle.
+    for jar in "$TIZEN_STUDIO"/tools/certificate-manager/plugins/org.tizen.common.cert_*.jar \
+               "$TIZEN_STUDIO"/tools/certificate-manager/Certificate-manager.app/Contents/Eclipse/plugins/org.tizen.common.cert_*.jar; do
+      if [ -f "$jar" ]; then plugin="$jar"; break; fi
+    done
+    [ -n "$plugin" ] || fail "The Samsung Certificate Extension is missing from $TIZEN_STUDIO."
     rm -rf "$WORK/certjar" && mkdir -p "$WORK/certjar" && unzip -oq "$plugin" -d "$WORK/certjar"
     cp="$WORK/certjar:$(ls "$WORK"/certjar/lib/*.jar | tr '\n' ':')$(ls "$TIZEN_STUDIO"/tools/ide/lib-ncli/slf4j-api-*.jar | head -n1)"
     java -cp "$cp" "$java_src" "$CERT_DIR" OmegaTube "${duids:+$duids,}$DUID"
