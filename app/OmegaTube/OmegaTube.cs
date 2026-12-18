@@ -13,6 +13,8 @@ namespace OmegaTube
         private readonly List<Screen> stack = new List<Screen>();
         private IModal dialog;   // open modal (question, "Save to..."): gets every key
         private Splash splash;          // launch screen: keys wait until it is gone
+        private uint pressedAt;         // time of the first press of the key held down, for KeyReleased
+        private string downKey;         // that key (a key that repeats while held sends more presses)
 
         public AppConfig Config { get; private set; }
         // The interface plugin that stopped the previous start (Omega was used instead), or null.
@@ -21,6 +23,8 @@ namespace OmegaTube
         // Latest GitHub release when newer than this build ({"version","url","notes"...}), else null.
         public object NewRelease { get; set; }
         public IntPtr EcoreWindow { get; private set; }
+        // A key came up, and how long it was down (ms). Screens only get presses: OK held on the keyboard listens here.
+        public static event Action<string, uint> KeyReleased;
 
         protected override void OnCreate()
         {
@@ -38,6 +42,7 @@ namespace OmegaTube
             {
                 // Managed first: the UI language for the report screen if the core does not load.
                 Config = AppConfig.Load(DirectoryInfo.Data);
+                Ui.KeyLayouts.Config = Config;
                 Plugins.PluginStore.Init(DirectoryInfo.Data);
                 if (Plugins.PluginStore.LastStartFailed(out string failedPlugin) && failedPlugin == Config.UiStyle)
                 {
@@ -340,6 +345,17 @@ namespace OmegaTube
 
         private void HandleKey(Window.KeyEventArgs e)
         {
+            if (e.Key.State == Key.StateType.Up)
+            {
+                KeyReleased?.Invoke(e.Key.KeyPressedName, e.Key.Time - pressedAt);
+                downKey = null;
+                return;
+            }
+            if (e.Key.KeyPressedName != downKey)
+            {
+                downKey = e.Key.KeyPressedName;
+                pressedAt = e.Key.Time;
+            }
             if (e.Key.State != Key.StateType.Down || stack.Count == 0 || splash != null)
             {
                 return;

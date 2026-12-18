@@ -1,18 +1,16 @@
 using System;
-using System.Collections.Generic;
 using Tizen.NUI;
 using Tizen.NUI.BaseComponents;
 using static OmegaTube.I18n;
 
 namespace OmegaTube.Ui
 {
-    // Full-screen text input over the current screen (the player keeps playing under it): the search screen's
-    // keyboard layouts, a growing text box, and Cancel / Send keys. The owner forwards keys to Key() and
+    // Full-screen text input over the current screen (the player keeps playing under it): the on-screen keyboard
+    // (OnScreenKeyboard.cs), a growing text box, and Cancel / Send keys. The owner forwards keys to Key() and
     // removes the view when Done is called.
     public class TextEntry : View
     {
-        private enum KeyAction { Page, Space, Delete, Cancel, Send }
-        private const int CharRows = 4, ActionRow = 4, ActionKeys = 5;
+        private enum KeyAction { Space, Delete, Cancel, Send }
         private const int KeyW = 104, KeyH = 76, KeyGap = 10;
         private const int PanelW = 1240, BoxW = PanelW - 120, BoxLines = 5;
         private static float BoxSize => Theme.BodySize + 4;
@@ -22,17 +20,12 @@ namespace OmegaTube.Ui
 
         private readonly TextLabel box;
         private readonly TextLabel counter;
-        private readonly List<List<TextLabel>> keys = new List<List<TextLabel>>();
+        private readonly OnScreenKeyboard keyboard;
         private readonly string placeholder;
         private readonly int maxLength;
         private readonly string sendLabel;   // the confirm key ("Send" by default)
         private string text;
-        private int row = 1, col;
-        private bool symbols;
         private bool busy;
-
-        private string[][] KeyLayout => symbols ? SearchScreen.Symbols
-                                   : Lang == "fr" ? SearchScreen.Azerty : Lang == "es" ? SearchScreen.QwertySpanish : SearchScreen.Qwerty;
 
         public string Text => text;
 
@@ -71,28 +64,20 @@ namespace OmegaTube.Ui
             counter.Position = new Position(60 + BoxW - 300, 100 + boxH + 6);
             panel.Add(counter);
 
-            int kbX = (PanelW - (10 * (KeyW + KeyGap) - KeyGap)) / 2;
-            int kbY = 100 + boxH + 50;
-            for (int r = 0; r <= ActionRow; r++)
+            // The action keys' labels, in KeyAction's order.
+            keyboard = new OnScreenKeyboard(KeyW, KeyH, KeyGap, new Func<string>[]
             {
-                var line = new List<TextLabel>();
-                int x = kbX;
-                int count = r == ActionRow ? ActionKeys : 10;
-                for (int c = 0; c < count; c++)
-                {
-                    int w = r == ActionRow ? (10 * (KeyW + KeyGap) - KeyGap - (ActionKeys - 1) * KeyGap) / ActionKeys : KeyW;
-                    var key = Widgets.Label("", r == ActionRow ? Theme.BodySize : Theme.BodySize + 4, Theme.Text, w, KeyH);
-                    key.HorizontalAlignment = HorizontalAlignment.Center;
-                    key.VerticalAlignment = VerticalAlignment.Center;
-                    Widgets.Round(key, 10);
-                    key.Position = new Position(x, kbY + r * (KeyH + KeyGap));
-                    panel.Add(key);
-                    line.Add(key);
-                    x += w + KeyGap;
-                }
-                keys.Add(line);
-            }
-            LabelKeys();
+                () => T("Space"), () => "← " + T("Delete"), () => T("Cancel"),
+                () => busy ? T("Sending…") : sendLabel ?? T("Send"),
+            }, repeatAction: (int)KeyAction.Delete, litAction: (int)KeyAction.Send, radius: 10f);
+            keyboard.Position = new Position((PanelW - (int)keyboard.SizeWidth) / 2, 100 + boxH + 50);
+            keyboard.Typed = s =>
+            {
+                Type(s);
+                Refresh();
+            };
+            keyboard.Pressed = i => Press((KeyAction)i);
+            panel.Add(keyboard);
             Refresh();
         }
 
@@ -100,25 +85,7 @@ namespace OmegaTube.Ui
         public void SetBusy(bool value)
         {
             busy = value;
-            keys[ActionRow][(int)KeyAction.Send].Text = value ? T("Sending…") : sendLabel ?? T("Send");
-        }
-
-        private void LabelKeys()
-        {
-            string[][] layout = KeyLayout;
-            for (int r = 0; r < CharRows; r++)
-            {
-                for (int c = 0; c < 10; c++)
-                {
-                    keys[r][c].Text = layout[r][c];
-                }
-            }
-            List<TextLabel> actions = keys[ActionRow];
-            actions[(int)KeyAction.Page].Text = symbols ? "abc" : "àç?#";
-            actions[(int)KeyAction.Space].Text = T("Space");
-            actions[(int)KeyAction.Delete].Text = "← " + T("Delete");
-            actions[(int)KeyAction.Cancel].Text = T("Cancel");
-            actions[(int)KeyAction.Send].Text = busy ? T("Sending…") : sendLabel ?? T("Send");
+            keyboard.RelabelActions();
         }
 
         private void Refresh()
@@ -138,15 +105,6 @@ namespace OmegaTube.Ui
                 box.TextColor = Theme.Text;
             }
             counter.Text = text.Length + " / " + maxLength;
-            for (int r = 0; r < keys.Count; r++)
-            {
-                for (int c = 0; c < keys[r].Count; c++)
-                {
-                    bool f = r == row && c == col;
-                    bool send = r == ActionRow && c == (int)KeyAction.Send;
-                    keys[r][c].BackgroundColor = f ? Theme.Accent : send ? Theme.SurfaceHigh : Theme.Surface;
-                }
-            }
         }
 
         public void Key(string key)
@@ -155,49 +113,11 @@ namespace OmegaTube.Ui
             {
                 return;
             }
-            switch (key)
+            // Moves that leave the keyboard stay on it: there is nothing else to focus. Typed and Pressed refresh the box.
+            if (!keyboard.Key(key) && (key == "XF86Back" || key == "Escape"))
             {
-                case "Up":
-                    if (row > 0)
-                    {
-                        col = row == ActionRow ? Math.Min(9, col * 10 / ActionKeys) : col;
-                        row--;
-                    }
-                    break;
-                case "Down":
-                    if (row < ActionRow)
-                    {
-                        row++;
-                        col = row == ActionRow ? Math.Min(ActionKeys - 1, col * ActionKeys / 10) : col;
-                    }
-                    break;
-                case "Left":
-                    col = Math.Max(0, col - 1);
-                    break;
-                case "Right":
-                    col = Math.Min(keys[row].Count - 1, col + 1);
-                    break;
-                case "Return":
-                    if (row == ActionRow)
-                    {
-                        Press((KeyAction)col);
-                        return;
-                    }
-                    Type(KeyLayout[row][col]);
-                    break;
-                case "XF86Back":
-                case "Escape":
-                    Done?.Invoke(null);
-                    return;
-                default:
-                    // Number keys of the remote.
-                    if (key.Length == 1 && char.IsDigit(key[0]))
-                    {
-                        Type(key);
-                    }
-                    break;
+                Done?.Invoke(null);
             }
-            Refresh();
         }
 
         private void Type(string s)
@@ -212,10 +132,6 @@ namespace OmegaTube.Ui
         {
             switch (action)
             {
-                case KeyAction.Page:
-                    symbols = !symbols;
-                    LabelKeys();
-                    break;
                 case KeyAction.Space:
                     if (text.Length > 0 && !text.EndsWith(" "))
                     {
@@ -240,6 +156,15 @@ namespace OmegaTube.Ui
                     break;
             }
             Refresh();
+        }
+
+        protected override void Dispose(DisposeTypes type)
+        {
+            if (type == DisposeTypes.Explicit)
+            {
+                keyboard.Dispose();   // it may still be waiting for OK to come up (App.KeyReleased)
+            }
+            base.Dispose(type);
         }
     }
 }

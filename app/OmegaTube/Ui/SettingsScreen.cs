@@ -697,6 +697,7 @@ namespace OmegaTube.Ui
                              i = (Math.Max(0, i) + d + I18n.Codes.Length) % I18n.Codes.Length;
                              App.Config.UiLanguage = I18n.Codes[i];
                              I18n.Lang = App.Config.UiLanguage;
+                             KeyLayouts.Invalidate();   // the default layout follows the app language
                              App.Config.RelabelDefaultRows();
                              relabel = true;
                          });
@@ -711,6 +712,37 @@ namespace OmegaTube.Ui
                              App.Config.Language = parts[0];
                              App.Config.Region = parts[1];
                              NativeCore.SetLocale(parts[0], parts[1]);
+                         }));
+            l.Add(Choice(T("Keyboard layout"), T("Letters of the on-screen keyboard"),
+                         () => KeyLayouts.Layouts[0].Name,
+                         d =>
+                         {
+                             int n = KeyLayouts.All.Length;
+                             int i = Array.IndexOf(KeyLayouts.All, KeyLayouts.Layouts[0]);
+                             App.Config.KeyboardLayout = KeyLayouts.All[(i + d + n) % n].Id;
+                             if (App.Config.KeyboardLayout2 == App.Config.KeyboardLayout)
+                             {
+                                 App.Config.KeyboardLayout2 = "";   // else it would come back as second after another change
+                             }
+                             KeyLayouts.Invalidate();
+                         }));
+            l.Add(Choice(T("Second keyboard layout"), T("Adds a key to switch between the two layouts"),
+                         () => KeyLayouts.Layouts.Count > 1 ? KeyLayouts.Layouts[1].Name : T("None"),
+                         d =>
+                         {
+                             // "none", then every layout but the main one.
+                             List<KeyLayouts.Layout> mine = KeyLayouts.Layouts;
+                             var ids = new List<string> { "none" };
+                             foreach (KeyLayouts.Layout layout in KeyLayouts.All)
+                             {
+                                 if (layout != mine[0])
+                                 {
+                                     ids.Add(layout.Id);
+                                 }
+                             }
+                             int i = mine.Count > 1 ? ids.IndexOf(mine[1].Id) : 0;
+                             App.Config.KeyboardLayout2 = ids[(i + d + ids.Count) % ids.Count];
+                             KeyLayouts.Invalidate();
                          }));
             l.Add(Toggle(T("Updates"), T("Report a new version at startup"),
                          () => App.Config.CheckUpdates, v => App.Config.CheckUpdates = v));
