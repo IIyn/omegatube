@@ -9,6 +9,7 @@ namespace OmegaTube.Ui
         Box,       // Omega: a box glued under the thumbnail (title on two lines, then the meta line), lit when focused
         Overlay,   // a dark panel with the title fades in on the thumbnail when focused, the meta line under it
         None,      // the thumbnail alone (featured rows) (the title lives elsewhere, on the hero)
+        Lines,     // title on two lines, then the channel, then the views and age, on the page colour (Tube)
     }
 
     // One card look, as data (docs/plugins.md: cards.json). Images are a resource name in res/images or a full path
@@ -27,6 +28,10 @@ namespace OmegaTube.Ui
         public string Outline;   // nine-patch ring drawn round the focused card (null: none)
         public bool Preview;     // the animated preview may play over the thumbnail (Overlay cards)
 
+        // Lines: the block under the thumbnail, and the type it uses (0 keeps the theme's body / small sizes).
+        public int LinesHeight = 176;
+        public float LinesTitleSize, LinesSubSize;
+
         // Box
         public int BoxHeight = 104;   // title (2 lines) + channel line
         public Color BoxColor, BoxFocusedColor, TextFocusedColor;
@@ -43,6 +48,7 @@ namespace OmegaTube.Ui
             {
                 case CardInfoStyle.Overlay: return thumbH + Card.MetaRowH;
                 case CardInfoStyle.None: return thumbH;
+                case CardInfoStyle.Lines: return thumbH + LinesHeight;
                 default: return thumbH + BoxHeight;
             }
         }
