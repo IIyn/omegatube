@@ -28,7 +28,7 @@ namespace OmegaTube.Ui
         public bool Preview;     // the animated preview may play over the thumbnail (Overlay cards)
 
         // Box
-        public int BoxHeight = 104;   // title (2 lines) + channel line
+        public int BoxHeight = 104;   // title line + channel line
         public Color BoxColor, BoxFocusedColor, TextFocusedColor;
 
         // Overlay: the focused title's panel and text colour (null: Theme.Text).

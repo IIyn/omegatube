@@ -8,10 +8,12 @@ using static OmegaTube.I18n;
 namespace OmegaTube.Ui
 {
     // A video card, drawn from a CardSpec (the theme's card looks). Its info style says where the texts go:
-    //  - Box (classic, Omega): rounded 16:9 thumbnail with an info box under it that lights up when focused;
-    //  - Overlay (glass, an immersive home's rows 2+): a bare rounded thumbnail. Focused, a dark panel with the title (one line,
-    //    scrolling when it is longer) appears on the thumbnail and the channel / views / age line under it. A short
-    //    animated preview can play over the thumbnail;
+    //  - Box (classic, Omega): rounded 16:9 thumbnail with an info box under it (title line, then the meta line)
+    //    that lights up when focused;
+    //  - Overlay (glass, an immersive home's rows 2+): a bare rounded thumbnail. Focused, a dark panel with the title
+    //    appears on the thumbnail and the channel / views / age line under it. A short animated preview can play
+    //    over the thumbnail;
+    // In both, a title or meta line too long for the card scrolls while the card is focused (MarqueeLabel).
     //  - None (featured, a hero home's row 1): a bare rounded thumbnail, no text: the title and details live on the hero.
     // The spec adds a soft shadow and a hairline outline round the focused card (glass, featured).
     // Duration badge bottom right and a red progress bar for started videos in all of them.
@@ -27,7 +29,8 @@ namespace OmegaTube.Ui
         public const int MetaRowH = 44;   // Overlay: the meta line under the thumbnail
         private static readonly Color BadgeText = new Color(0.945f, 0.945f, 0.945f, 1f);   // Omega's text, on the dark badge
         private const int InfoInset = 8, InfoHeight = 54, TitlePad = 14;
-        private const int MarqueePauseMs = 1100, MarqueePxPerSec = 70;
+        private const int TitleLineH = 36;
+        private static int MetaLineH => (int)Math.Ceiling(Theme.SmallSize * 1.5f);
 
         private readonly int width, thumbH;
         private readonly CardSpec spec;
@@ -39,11 +42,8 @@ namespace OmegaTube.Ui
         private readonly View progress;
         private View ring;                 // hairline outline of the focused card
         private ImageView anim, corners;   // animated preview over the thumbnail, and the frame that rounds its corners
-        private View titleClip;
-        private TextLabel title, meta, marquee;   // marquee: the title at its full width, scrolled while focused
-        private float marqueeOverflow;
-        private bool noMarquee;            // the title fits: nothing to scroll
-        private Animation fadeInfo, fadeAnim, marqueeAnim, zoom;
+        private MarqueeLabel title, meta;  // one line each, scrolling while focused when longer than the card
+        private Animation fadeInfo, fadeAnim, zoom;
         private bool focused;
         private bool Rich => spec.Info == CardInfoStyle.Overlay;   // the title panel on the thumbnail
 
@@ -144,17 +144,18 @@ namespace OmegaTube.Ui
 
             if (Rich)
             {
-                // The title: one line with an ellipsis (a longer one scrolls while the card is focused).
                 int titleW = width - 2 * InfoInset - 2 * TitlePad;
-                titleClip = new View { Position = new Position(TitlePad, 9), Size = new Size(titleW, 36),
-                                       ClippingMode = ClippingModeType.ClipChildren };
-                title = Widgets.Label(Item.Title, Theme.BodySize, spec.OverlayTextColor ?? Theme.Text, titleW, 36);
-                titleClip.Add(title);
-                info.Add(titleClip);
+                title = new MarqueeLabel(Item.Title, Theme.BodySize, spec.OverlayTextColor ?? Theme.Text, titleW, TitleLineH)
+                {
+                    Position = new Position(TitlePad, 9),
+                };
+                info.Add(title);
                 // Channel, views and age on one line under the card.
-                meta = Widgets.Label(MetaLine(Item), Theme.SmallSize, Theme.TextDim, width - 12);
-                meta.Position = new Position(6, thumbH + 10);
-                meta.Opacity = 0f;
+                meta = new MarqueeLabel(MetaLine(Item), Theme.SmallSize, Theme.TextDim, width - 12, MetaLineH)
+                {
+                    Position = new Position(6, thumbH + 10),
+                    Opacity = 0f,
+                };
                 meta.Hide();
                 Add(meta);
                 if (focused)
@@ -164,15 +165,24 @@ namespace OmegaTube.Ui
             }
             else if (Boxed)
             {
-                title = Widgets.Label(Item.Title, Theme.BodySize, Theme.Text, width - 24, 62);
-                title.MultiLine = true;
-                title.Position = new Position(12, 8);
+                // Title line and meta line, together in the middle of the box (a theme picks its height).
+                int textW = width - 24;
+                int top = Math.Max(6, (spec.BoxHeight - TitleLineH - 4 - MetaLineH) / 2);
+                title = new MarqueeLabel(Item.Title, Theme.BodySize, Theme.Text, textW, TitleLineH)
+                {
+                    Position = new Position(12, top),
+                };
                 info.Add(title);
-
-                meta = Widgets.Label(MetaLine(Item), Theme.SmallSize, Theme.TextDim, width - 24);
-                meta.Position = new Position(12, 70);
+                meta = new MarqueeLabel(MetaLine(Item), Theme.SmallSize, Theme.TextDim, textW, MetaLineH)
+                {
+                    Position = new Position(12, top + TitleLineH + 4),
+                };
                 info.Add(meta);
                 ApplyFocusColors();
+                if (focused)
+                {
+                    Scroll(true);
+                }
             }
 
             if (!string.IsNullOrEmpty(Item.Thumbnail))
@@ -187,9 +197,8 @@ namespace OmegaTube.Ui
             Item = item;
             if (Filled && !TextLess)
             {
-                title.Text = item.Title;
+                title.Text = item.Title;   // a changed text is measured again, and keeps scrolling if it was
                 meta.Text = MetaLine(item);
-                DropMarquee();   // measured for the old title
             }
             UpdateProgress();
         }
@@ -280,74 +289,24 @@ namespace OmegaTube.Ui
             corners.ResourceUrl = "";
         }
 
-        // ------------------------------------------------------------------ scrolling title (glass cards)
+        // ------------------------------------------------------------------ scrolling texts
 
-        // A long title scrolls to its end and starts over, after a short pause each way; a title that fits stays put.
-        private void StartMarquee()
+        // Title and meta line scroll while the card is focused, when they are longer than the card (MarqueeLabel).
+        private void Scroll(bool on)
         {
-            if (titleClip == null || noMarquee)
+            if (title == null)
             {
-                return;
+                return;   // featured: no texts
             }
-            if (marquee == null)
+            if (on)
             {
-                // Measured once, on first focus: the same title at its natural width.
-                TextLabel m = Widgets.Label(Item.Title, Theme.BodySize, Theme.Text);
-                titleClip.Add(m);
-                float overflow = 0f;
-                try
-                {
-                    overflow = m.NaturalSize2D.Width - titleClip.SizeWidth;
-                }
-                catch (Exception)
-                {
-                }
-                if (overflow <= 2f)
-                {
-                    titleClip.Remove(m);
-                    m.Dispose();
-                    noMarquee = true;
-                    return;
-                }
-                m.Hide();
-                marquee = m;
-                marqueeOverflow = overflow;
+                title.Start();
+                meta.Start();
             }
-            int move = (int)(marqueeOverflow / MarqueePxPerSec * 1000f) + 200;
-            title.Hide();
-            marquee.PositionX = 0;
-            marquee.Show();
-            marqueeAnim?.Stop();
-            marqueeAnim = new Animation(MarqueePauseMs + move + MarqueePauseMs) { Looping = true };
-            marqueeAnim.AnimateTo(marquee, "PositionX", -(marqueeOverflow + 12f), MarqueePauseMs, MarqueePauseMs + move, Widgets.Linear);
-            marqueeAnim.Play();
-        }
-
-        private void StopMarquee()
-        {
-            marqueeAnim?.Stop();
-            marqueeAnim = null;
-            if (marquee != null)
+            else
             {
-                marquee.Hide();
-                marquee.PositionX = 0;
-                title.Show();
-            }
-        }
-
-        private void DropMarquee()
-        {
-            StopMarquee();
-            if (marquee != null)
-            {
-                titleClip.Remove(marquee);
-                marquee.Dispose();
-                marquee = null;
-            }
-            noMarquee = false;
-            if (focused)
-            {
-                StartMarquee();
+                title.Stop();
+                meta.Stop();
             }
         }
 
@@ -364,11 +323,15 @@ namespace OmegaTube.Ui
             {
                 ShowRing(focused);
             }
+            ApplyFocusColors();
             if (Rich && Filled)
             {
                 FadeInfo(focused);
             }
-            ApplyFocusColors();
+            else if (Boxed && Filled)
+            {
+                Scroll(focused);
+            }
             zoom?.Stop();
             zoom = new Animation(140);
             float s = focused ? spec.FocusScale : 1f;
@@ -402,12 +365,8 @@ namespace OmegaTube.Ui
             {
                 info.Show();
                 meta.Show();
-                StartMarquee();
             }
-            else
-            {
-                StopMarquee();
-            }
+            Scroll(on);
             fadeInfo?.Stop();
             fadeInfo = new Animation(160);
             fadeInfo.AnimateTo(info, "Opacity", on ? 1f : 0f, Widgets.EaseOut);

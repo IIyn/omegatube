@@ -15,7 +15,13 @@ DUID="${1:?usage: gen-cert.sh [--distributor] <DUID>[,<DUID>...] [author name]}"
 NAME="${2:-OmegaTube}"
 STUDIO="${TIZEN_STUDIO:-$HOME/tizen-studio}"
 OUT="$HOME/SamsungCertificate/omegatube"
-PLUGIN=$(ls "$STUDIO"/tools/certificate-manager/plugins/org.tizen.common.cert_*.jar | head -n1)
+# Linux: tools/certificate-manager/plugins; macOS: inside the Certificate-manager.app bundle.
+PLUGIN=""
+for jar in "$STUDIO"/tools/certificate-manager/plugins/org.tizen.common.cert_*.jar \
+           "$STUDIO"/tools/certificate-manager/Certificate-manager.app/Contents/Eclipse/plugins/org.tizen.common.cert_*.jar; do
+  if [ -f "$jar" ]; then PLUGIN="$jar"; break; fi
+done
+[ -n "$PLUGIN" ] || { echo "Samsung Certificate Extension not found in $STUDIO (package-manager-cli.bin install cert-add-on)" >&2; exit 1; }
 
 rm -rf build/certjar && mkdir -p build/certjar && unzip -oq "$PLUGIN" -d build/certjar
 CP="build/certjar:$(ls build/certjar/lib/*.jar | tr '\n' ':')$STUDIO/tools/ide/lib-ncli/slf4j-api-1.7.36.jar"
