@@ -15,7 +15,9 @@ DUID="${1:?usage: gen-cert.sh [--distributor] <DUID>[,<DUID>...] [author name]}"
 NAME="${2:-OmegaTube}"
 STUDIO="${TIZEN_STUDIO:-$HOME/tizen-studio}"
 OUT="$HOME/SamsungCertificate/omegatube"
-PLUGIN=$(ls "$STUDIO"/tools/certificate-manager/plugins/org.tizen.common.cert_*.jar | head -n1)
+# Linux: certificate-manager/plugins/; macOS: inside certificate-manager.app/Contents/Eclipse/plugins/.
+PLUGIN=$(find "$STUDIO/tools/certificate-manager" -name 'org.tizen.common.cert_*.jar' | head -n1)
+: "${PLUGIN:?org.tizen.common.cert jar not found: install the Certificate-Manager package}"
 
 rm -rf build/certjar && mkdir -p build/certjar && unzip -oq "$PLUGIN" -d build/certjar
 CP="build/certjar:$(ls build/certjar/lib/*.jar | tr '\n' ':')$STUDIO/tools/ide/lib-ncli/slf4j-api-1.7.36.jar"
