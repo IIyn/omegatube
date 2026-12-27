@@ -1,19 +1,15 @@
 using System;
-using System.Collections.Generic;
 using Tizen.NUI;
 using Tizen.NUI.BaseComponents;
 using static OmegaTube.I18n;
 
 namespace OmegaTube.Ui
 {
-    // Full-screen text input over the current screen (the player keeps playing under it): the search screen's
-    // keyboard layouts, a growing text box, and Cancel / Send keys. The owner forwards keys to Key() and
+    // Full-screen text input over the current screen (the player keeps playing under it): the app's keyboard
+    // (Keyboard), a growing text box, and Cancel / Send keys. The owner forwards keys to Key() and
     // removes the view when Done is called.
     public class TextEntry : View
     {
-        private enum KeyAction { Page, Space, Delete, Cancel, Send }
-        private const int CharRows = 4, ActionRow = 4, ActionKeys = 5;
-        private const int KeyW = 104, KeyH = 76, KeyGap = 10;
         private const int PanelW = 1240, BoxW = PanelW - 120, BoxLines = 5;
         private static float BoxSize => Theme.BodySize + 4;
 
@@ -22,31 +18,36 @@ namespace OmegaTube.Ui
 
         private readonly TextLabel box;
         private readonly TextLabel counter;
-        private readonly List<List<TextLabel>> keys = new List<List<TextLabel>>();
+        private readonly Keyboard keyboard;
+        private readonly Keyboard.ActionKey sendKey;
         private readonly string placeholder;
         private readonly int maxLength;
         private readonly string sendLabel;   // the confirm key ("Send" by default)
         private string text;
-        private int row = 1, col;
-        private bool symbols;
         private bool busy;
-
-        private string[][] KeyLayout => symbols ? SearchScreen.Symbols
-                                   : Lang == "fr" ? SearchScreen.Azerty : Lang == "es" ? SearchScreen.QwertySpanish : SearchScreen.Qwerty;
 
         public string Text => text;
 
         // sendLabel: the confirm key's text (null: "Send").
         public TextEntry(string title, string placeholder, string initial, int maxLength, string sendLabel = null)
         {
-            this.sendLabel = sendLabel;
+            this.sendLabel = sendLabel ?? T("Send");
             this.placeholder = placeholder;
             this.maxLength = maxLength;
             text = initial ?? "";
             Size = new Size(1920, 1080);
             BackgroundColor = new Color(0, 0, 0, 0.6f);
 
-            int panelH = 110 + (int)(BoxLines * BoxSize * 1.35f) + 70 + 5 * (KeyH + KeyGap) + 40;
+            int boxH = (int)(BoxLines * BoxSize * 1.35f) + 20;
+            int kbY = 100 + boxH + 50;
+            sendKey = Keyboard.ActionKey.FromText(this.sendLabel, Submit, highlight: true);
+            keyboard = new Keyboard(BoxW, new[] {
+                Keyboard.ActionKey.FromText(T("Cancel"), () => Done?.Invoke(null)),
+                sendKey,
+            });
+            keyboard.Position = new Position(60, kbY);
+
+            int panelH = kbY + (int)keyboard.SizeHeight + 60;
             var panel = Widgets.Rounded(new Color(Theme.Panel.R, Theme.Panel.G, Theme.Panel.B, 0.98f), PanelW, panelH, Theme.PanelRadius);
             panel.Position = new Position((1920 - PanelW) / 2, (1080 - panelH) / 2);
             Add(panel);
@@ -56,7 +57,6 @@ namespace OmegaTube.Ui
             Widgets.Bold(heading);
             panel.Add(heading);
 
-            int boxH = (int)(BoxLines * BoxSize * 1.35f) + 20;
             var frame = Widgets.Rounded(Theme.Surface, BoxW, boxH, 12);
             frame.Position = new Position(60, 100);
             panel.Add(frame);
@@ -70,29 +70,7 @@ namespace OmegaTube.Ui
             counter.HorizontalAlignment = HorizontalAlignment.End;
             counter.Position = new Position(60 + BoxW - 300, 100 + boxH + 6);
             panel.Add(counter);
-
-            int kbX = (PanelW - (10 * (KeyW + KeyGap) - KeyGap)) / 2;
-            int kbY = 100 + boxH + 50;
-            for (int r = 0; r <= ActionRow; r++)
-            {
-                var line = new List<TextLabel>();
-                int x = kbX;
-                int count = r == ActionRow ? ActionKeys : 10;
-                for (int c = 0; c < count; c++)
-                {
-                    int w = r == ActionRow ? (10 * (KeyW + KeyGap) - KeyGap - (ActionKeys - 1) * KeyGap) / ActionKeys : KeyW;
-                    var key = Widgets.Label("", r == ActionRow ? Theme.BodySize : Theme.BodySize + 4, Theme.Text, w, KeyH);
-                    key.HorizontalAlignment = HorizontalAlignment.Center;
-                    key.VerticalAlignment = VerticalAlignment.Center;
-                    Widgets.Round(key, 10);
-                    key.Position = new Position(x, kbY + r * (KeyH + KeyGap));
-                    panel.Add(key);
-                    line.Add(key);
-                    x += w + KeyGap;
-                }
-                keys.Add(line);
-            }
-            LabelKeys();
+            panel.Add(keyboard);
             Refresh();
         }
 
@@ -100,25 +78,15 @@ namespace OmegaTube.Ui
         public void SetBusy(bool value)
         {
             busy = value;
-            keys[ActionRow][(int)KeyAction.Send].Text = value ? T("Sending…") : sendLabel ?? T("Send");
+            sendKey.Text = value ? T("Sending…") : sendLabel;
         }
 
-        private void LabelKeys()
+        private void Submit()
         {
-            string[][] layout = KeyLayout;
-            for (int r = 0; r < CharRows; r++)
+            if (text.Trim().Length > 0)
             {
-                for (int c = 0; c < 10; c++)
-                {
-                    keys[r][c].Text = layout[r][c];
-                }
+                Done?.Invoke(text.Trim());
             }
-            List<TextLabel> actions = keys[ActionRow];
-            actions[(int)KeyAction.Page].Text = symbols ? "abc" : "àç?#";
-            actions[(int)KeyAction.Space].Text = T("Space");
-            actions[(int)KeyAction.Delete].Text = "← " + T("Delete");
-            actions[(int)KeyAction.Cancel].Text = T("Cancel");
-            actions[(int)KeyAction.Send].Text = busy ? T("Sending…") : sendLabel ?? T("Send");
         }
 
         private void Refresh()
@@ -138,15 +106,6 @@ namespace OmegaTube.Ui
                 box.TextColor = Theme.Text;
             }
             counter.Text = text.Length + " / " + maxLength;
-            for (int r = 0; r < keys.Count; r++)
-            {
-                for (int c = 0; c < keys[r].Count; c++)
-                {
-                    bool f = r == row && c == col;
-                    bool send = r == ActionRow && c == (int)KeyAction.Send;
-                    keys[r][c].BackgroundColor = f ? Theme.Accent : send ? Theme.SurfaceHigh : Theme.Surface;
-                }
-            }
         }
 
         public void Key(string key)
@@ -158,46 +117,27 @@ namespace OmegaTube.Ui
             switch (key)
             {
                 case "Up":
-                    if (row > 0)
-                    {
-                        col = row == ActionRow ? Math.Min(9, col * 10 / ActionKeys) : col;
-                        row--;
-                    }
-                    break;
                 case "Down":
-                    if (row < ActionRow)
-                    {
-                        row++;
-                        col = row == ActionRow ? Math.Min(ActionKeys - 1, col * ActionKeys / 10) : col;
-                    }
-                    break;
                 case "Left":
-                    col = Math.Max(0, col - 1);
-                    break;
                 case "Right":
-                    col = Math.Min(keys[row].Count - 1, col + 1);
+                    keyboard.Navigate(key);   // the edges just stop
                     break;
                 case "Return":
-                    if (row == ActionRow)
-                    {
-                        Press((KeyAction)col);
-                        return;
-                    }
-                    Type(KeyLayout[row][col]);
+                    PressKey();
                     break;
                 case "XF86Back":
                 case "Escape":
                     Done?.Invoke(null);
-                    return;
+                    break;
                 default:
                     // Number keys of the remote.
                     if (key.Length == 1 && char.IsDigit(key[0]))
                     {
                         Type(key);
+                        Refresh();
                     }
                     break;
             }
-            Refresh();
         }
 
         private void Type(string s)
@@ -208,35 +148,29 @@ namespace OmegaTube.Ui
             }
         }
 
-        private void Press(KeyAction action)
+        private void PressKey()
         {
-            switch (action)
+            switch (keyboard.PressKey(out string typed))
             {
-                case KeyAction.Page:
-                    symbols = !symbols;
-                    LabelKeys();
+                case Keyboard.Result.None:
+                    return;
+                case Keyboard.Result.Type:
+                    Type(typed);
                     break;
-                case KeyAction.Space:
+                case Keyboard.Result.Space:
                     if (text.Length > 0 && !text.EndsWith(" "))
                     {
                         Type(" ");
                     }
                     break;
-                case KeyAction.Delete:
+                case Keyboard.Result.Delete:
                     if (text.Length > 0)
                     {
                         text = text.Substring(0, text.Length - 1);
                     }
                     break;
-                case KeyAction.Cancel:
-                    Done?.Invoke(null);
-                    return;
-                case KeyAction.Send:
-                    if (text.Trim().Length > 0)
-                    {
-                        Done?.Invoke(text.Trim());
-                        return;
-                    }
+                case Keyboard.Result.Clear:
+                    text = "";
                     break;
             }
             Refresh();
