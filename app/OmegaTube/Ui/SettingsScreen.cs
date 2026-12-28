@@ -714,6 +714,24 @@ namespace OmegaTube.Ui
                          }));
             l.Add(Toggle(T("Updates"), T("Report a new version at startup"),
                          () => App.Config.CheckUpdates, v => App.Config.CheckUpdates = v));
+            // One switch per layout of the app keyboard; the last one on stays on.
+            int firstLayout = l.Count;
+            foreach (KeyboardLayout layout in KeyboardLayouts.All)
+            {
+                l.Add(Toggle(T(layout.Name), layout.PreviewText(),
+                             () => KeyboardLayouts.Active.Contains(layout),
+                             v =>
+                             {
+                                 if (KeyboardLayouts.SetEnabled(layout, v))
+                                 {
+                                     App.Config.KeyboardLayouts = KeyboardLayouts.Enabled;
+                                 }
+                             }));
+            }
+            if (l.Count > firstLayout)
+            {
+                l[firstLayout].Section = T("Keyboard layouts");
+            }
         }
 
         private void BuildAbout(List<Row> l)

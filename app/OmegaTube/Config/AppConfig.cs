@@ -121,6 +121,7 @@ namespace OmegaTube.Config
         public string Language = "en";   // InnerTube hl
         public string Region = "US";     // InnerTube gl
         public bool CheckUpdates = true;
+        public List<string> KeyboardLayouts = new List<string> { "en" };   // keyboard layout ids turned on in Settings
         public bool SponsorBlockEnabled = true;
         public Dictionary<string, SkipMode> SkipModes = new Dictionary<string, SkipMode>();
 
@@ -256,6 +257,23 @@ namespace OmegaTube.Config
             Language = Json.Str(root, "language", Language);
             Region = Json.Str(root, "region", Region);
             CheckUpdates = Json.Bool(root, "checkUpdates", CheckUpdates);
+            List<object> layouts = Json.Arr(root, "keyboardLayouts");
+            if (layouts != null)
+            {
+                var ids = new List<string>();
+                foreach (object o in layouts)
+                {
+                    if (o is string s && s.Length > 0)
+                    {
+                        ids.Add(s);
+                    }
+                }
+                if (ids.Count > 0)
+                {
+                    KeyboardLayouts = ids;
+                }
+            }
+            Config.KeyboardLayouts.Enabled = KeyboardLayouts;
             object sb = Json.Obj(root, "sponsorBlock");
             if (sb != null)
             {
@@ -315,6 +333,7 @@ namespace OmegaTube.Config
                 ["language"] = Language,
                 ["region"] = Region,
                 ["checkUpdates"] = CheckUpdates,
+                ["keyboardLayouts"] = KeyboardLayouts.ConvertAll<object>(id => id),
                 ["homeRows"] = rows,
                 ["sponsorBlock"] = new Dictionary<string, object> { ["enabled"] = SponsorBlockEnabled, ["categories"] = cats },
                 ["player"] = new Dictionary<string, object>

@@ -37,6 +37,7 @@ namespace OmegaTube
             try
             {
                 // Managed first: the UI language for the report screen if the core does not load.
+                KeyboardLayouts.Load(DirectoryInfo.Resource, DirectoryInfo.Data);
                 Config = AppConfig.Load(DirectoryInfo.Data);
                 Plugins.PluginStore.Init(DirectoryInfo.Data);
                 if (Plugins.PluginStore.LastStartFailed(out string failedPlugin) && failedPlugin == Config.UiStyle)
